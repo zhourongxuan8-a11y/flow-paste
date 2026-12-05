@@ -1,0 +1,775 @@
+"use strict";
+Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+const electron = require("electron");
+const node_path = require("node:path");
+const node_url = require("node:url");
+const node_fs = require("node:fs");
+const node_crypto = require("node:crypto");
+const node_worker_threads = require("node:worker_threads");
+const node_child_process = require("node:child_process");
+const node_readline = require("node:readline");
+const node_events = require("node:events");
+const types = require("./chunks/types-BLuK7iaR.js");
+class Store {
+  worker;
+  failure;
+  pending = /* @__PURE__ */ new Map();
+  counter = 0;
+  ready;
+  constructor(root2) {
+    this.worker = new node_worker_threads.Worker(node_path.join(__dirname, "database.js"), { workerData: { root: root2 } });
+    this.ready = new Promise((resolve, reject) => {
+      this.worker.on("message", (m) => {
+        if (m.ready) {
+          resolve();
+          return;
+        }
+        const p = this.pending.get(m.id);
+        if (!p) return;
+        clearTimeout(p.timer);
+        this.pending.delete(m.id);
+        if (m.ok) p.resolve(m.result);
+        else p.reject(new Error(m.error));
+      });
+      this.worker.on("error", (e) => {
+        reject(e);
+        this.fail(e);
+      });
+      this.worker.on("exit", (code) => {
+        {
+          const e = new Error("数据库工作线程退出");
+          reject(e);
+          this.fail(e);
+        }
+      });
+    });
+  }
+  fail(e) {
+    this.failure=e;
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(e);
+    }
+    this.pending.clear();
+  }
+  async call(method, ...args) {
+    await this.ready;
+    if(this.failure) throw this.failure;
+    return new Promise((resolve, reject) => {
+      const id = ++this.counter;
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error("数据操作超时"));
+      }, 2e4);
+      this.pending.set(id, { resolve, reject, timer });
+      this.worker.postMessage({ id, method, args });
+    });
+  }
+  async close() {
+    await this.call("close");
+    await this.worker.terminate();
+  }
+}
+class NativeBridge extends node_events.EventEmitter {
+  constructor(executable, testMode = false) {
+    super();
+    this.executable = executable;
+    this.testMode = testMode;
+  }
+  executable;
+  testMode;
+  process = null;
+  ready = false;
+  counter = 0;
+  stopped = false;
+  retries = 0;
+  pending = /* @__PURE__ */ new Map();
+  start() {
+    if (this.stopped) return;
+    const child = node_child_process.spawn(this.executable, [String(process.pid), ...this.testMode ? ["--test"] : []], { windowsHide: true, stdio: "pipe" });
+    this.process = child;
+    node_readline.createInterface({ input: child.stdout }).on("line", (line) => {
+      try {
+        const m = JSON.parse(line.replace(/^\uFEFF/, ""));
+        if (m.kind === "ready") {
+          this.ready = true;
+          this.retries = 0;
+          this.emit("ready");
+        } else if (m.kind) this.emit(m.kind, m);
+        else {
+          const p = this.pending.get(m.id);
+          if (!p) return;
+          clearTimeout(p.timer);
+          this.pending.delete(m.id);
+          if (m.ok) p.resolve(m.result);
+          else p.reject(new Error(m.error || "系统操作失败"));
+        }
+      } catch {
+      }
+    });
+    child.stderr.resume();
+    child.on("error", () => this.emit("unavailable", "Windows 辅助进程无法启动"));
+    child.on("close", () => {
+      this.ready = false;
+      this.process = null;
+      for (const p of this.pending.values()) {
+        clearTimeout(p.timer);
+        p.reject(new Error("辅助进程已退出"));
+      }
+      this.pending.clear();
+      if(this.stopped) return;
+      this.emit("unavailable", "Windows 辅助进程已退出，正在恢复");
+      if (!this.stopped && this.retries++ < 5) setTimeout(() => this.start(), Math.min(1e3 * this.retries, 5e3));
+    });
+  }
+  call(command, fields) {
+    if (!this.ready || !this.process) return Promise.reject(new Error("系统服务尚未就绪，内容可复制后手动粘贴"));
+    return new Promise((resolve, reject) => {
+      const id = ++this.counter;
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error("系统操作超时，请手动 Ctrl+V"));
+      }, 5e3);
+      this.pending.set(id, { resolve, reject, timer });
+      this.process.stdin.write(JSON.stringify({ ...fields, id, command }) + "\n");
+    });
+  }
+  stop() {
+    this.stopped = true;
+    this.process?.stdin.end();
+  }
+}
+const keyAliases = { enter: "Enter", return: "Enter", space: "Space", tab: "Tab", escape: "Escape", esc: "Escape", up: "Up", down: "Down", left: "Left", right: "Right", home: "Home", end: "End", pageup: "PageUp", pagedown: "PageDown", insert: "Insert", delete: "Delete", backspace: "Backspace", minus: "-", "-": "-", plus: "Plus" };
+function normalizeShortcut(value) {
+  const parts = value.split("+").map((s) => s.trim()).filter(Boolean), modifiers = /* @__PURE__ */ new Set();
+  let key = "";
+  for (const part of parts) {
+    const p = part.toLowerCase(), modifier = { ctrl: "Control", control: "Control", alt: "Alt", shift: "Shift", win: "Super", super: "Super", meta: "Super" }[p];
+    if (modifier) {
+      modifiers.add(modifier);
+      continue;
+    }
+    if (key) throw new Error("快捷键只能包含一个普通按键");
+    key = /^[a-z0-9]$/i.test(part) || /^f([1-9]|1\d|2[0-4])$/i.test(part) ? part.toUpperCase() : keyAliases[p] || "";
+    if (!key) throw new Error("不支持这个按键，请使用字母、数字、功能键或方向键");
+  }
+  if (!key || !["Control", "Alt", "Super"].some((m) => modifiers.has(m))) throw new Error("请同时按下 Ctrl、Alt 或 Win 与一个普通按键");
+  return [...["Control", "Alt", "Shift", "Super"].filter((m) => modifiers.has(m)), key].join("+");
+}
+function shortcutFromCode(e) {
+  const code = e.code;
+  if (/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return null;
+  const key = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(code) ? code : { Space: "Space", Tab: "Tab", Enter: "Enter", NumpadEnter: "Enter", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert", Delete: "Delete", Backspace: "Backspace", Minus: "Minus", Equal: "Plus" }[code];
+  if (!key) throw new Error("没有识别到有效按键，请使用字母、数字或功能键");
+  return normalizeShortcut([e.ctrlKey ? "Control" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : "", e.metaKey ? "Super" : "", key].filter(Boolean).join("+"));
+}
+class ShortcutManager {
+  constructor(initial, trigger, changed, accept, observed) {
+    this.trigger = trigger;
+    this.changed = changed;
+    this.accept = accept;
+    this.observed = observed;
+    this.desired = initial;
+  }
+  trigger;
+  changed;
+  accept;
+  observed;
+  desired;
+  active = "";
+  recording = false;
+  saving = false;
+  error = "";
+  recordingTimer;
+  retryTimer;
+  status() {
+    return { registered: !!this.active && electron.globalShortcut.isRegistered(this.active), recording: this.recording, error: this.error };
+  }
+  bind(value) {
+    if (this.active === value && electron.globalShortcut.isRegistered(value)) return true;
+    return electron.globalShortcut.register(value, async () => {
+      this.observed?.({ recording: this.recording, saving: this.saving, active: this.active, binding: value });
+      if (this.recording || this.saving) return;
+      if (this.accept && !await this.accept(value).catch(() => true)) return;
+      if (this.recording || this.saving || this.active !== value) return;
+      this.trigger();
+    });
+  }
+  retry() {
+    if (this.recording || this.saving) return;
+    const before = JSON.stringify(this.status());
+    try {
+      const key = normalizeShortcut(this.desired);
+      if (!this.bind(key)) throw new Error(`${key.replace("Control", "Ctrl")} 被其他程序占用，请更换组合键或关闭占用程序`);
+      this.active = key;
+      this.error = "";
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : "快捷键注册失败";
+    }
+    if (before !== JSON.stringify(this.status())) this.changed();
+  }
+  start() {
+    this.retry();
+    this.retryTimer = setInterval(() => this.retry(), 5e3);
+    this.retryTimer.unref();
+  }
+  beginRecording() {
+    if (this.saving) throw new Error("快捷键正在保存，请稍候再修改");
+    if (this.active) electron.globalShortcut.unregister(this.active);
+    this.active = "";
+    this.recording = true;
+    this.error = "";
+    clearTimeout(this.recordingTimer);
+    this.recordingTimer = setTimeout(() => this.cancelRecording(), 3e4);
+    this.recordingTimer.unref();
+    this.changed();
+  }
+  cancelRecording() {
+    if (!this.recording) return;
+    clearTimeout(this.recordingTimer);
+    this.recording = false;
+    this.retry();
+    this.changed();
+  }
+  async save(value, persist) {
+    const key = normalizeShortcut(value), previous = this.active;
+    if (this.saving) throw new Error("快捷键正在保存，请稍候");
+    this.saving = true;
+    try {
+      if (!this.bind(key)) throw new Error("快捷键已被其他程序占用，请换一个组合键；原设置未更改");
+      try {
+        await persist();
+      } catch (e) {
+        if (key !== previous) electron.globalShortcut.unregister(key);
+        throw e;
+      }
+      if (previous && previous !== key) electron.globalShortcut.unregister(previous);
+      this.active = key;
+      this.desired = key;
+      this.recording = false;
+      this.error = "";
+      clearTimeout(this.recordingTimer);
+      this.changed();
+    } finally {
+      this.saving = false;
+      if (!this.recording && !this.active) this.retry();
+    }
+  }
+  dispose() {
+    clearInterval(this.retryTimer);
+    clearTimeout(this.recordingTimer);
+    if (this.active) electron.globalShortcut.unregister(this.active);
+    this.active = "";
+    this.recording = false;
+  }
+}
+electron.protocol.registerSchemesAsPrivileged([{ scheme: "paste-asset", privileges: { secure: true, standard: true, supportFetchAPI: true } }]);
+const testing = process.argv.includes("--self-test");
+const testOutput = process.env.PASTE_TEST_OUTPUT || node_path.join(process.cwd(), "outputs");
+const testDiagnostics = node_path.join(testOutput, "../work");
+if (testing) {
+  node_fs.mkdirSync(testOutput, { recursive: true });
+  node_fs.mkdirSync(testDiagnostics, { recursive: true });
+}
+const demo = process.argv.includes("--demo");
+const explicitRoot = process.argv.find((a) => a.startsWith("--data-dir="))?.slice(11);
+if (testing || demo || explicitRoot) electron.app.setPath("userData", explicitRoot || node_path.join(electron.app.getPath("temp"), `paste-local-${testing ? "test-" + Date.now() : "demo"}`));
+let manualLaunchPending = false, panelReady = false;
+let window, tray, store, bridge, settings = { ...types.defaults };
+let paused = testing || demo, warning = "", quitting = false, capturing = Promise.resolve(), resizeTimer;
+let targetValid = false, pasting = false, hiding = false;
+let shortcuts, showing = false;
+let queuedToggle = false, panelRequest = 0, panelStarted = 0;
+const root = electron.app.getPath("userData");
+const assetRoot = node_path.join(root, "images");
+const bridgePath = electron.app.isPackaged ? node_path.join(process.resourcesPath, "PasteBridge.exe") : node_path.join(__dirname, "../../resources/PasteBridge.exe");
+const iconPath = electron.app.isPackaged ? node_path.join(process.resourcesPath, "icon.png") : node_path.join(__dirname, "../../resources/icon.png");
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const notify = (kind, message) => {
+  if (window && !window.isDestroyed()) window.webContents.send("paste:change", { kind, message });
+};
+function report(message) {
+  warning = message;
+  notify("status", message);
+}
+async function fastBridge(command, fields, budget = 80) {
+  let timer;
+  try {
+    return await Promise.race([bridge.call(command, { ...fields, deadline: Date.now() + budget }).catch(() => void 0), new Promise((resolve) => {
+      timer = setTimeout(() => resolve(void 0), budget);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function flushToggle() {
+  if (queuedToggle && !hiding && !showing) {
+    queuedToggle = false;
+    void showPanel();
+  }
+}
+function trayMenu() {
+  tray.setContextMenu(electron.Menu.buildFromTemplate([
+    { label: "打开 Paste", click: () => void showPanel() },
+    { label: paused ? "继续记录" : "暂停记录", click: () => {
+      paused = !paused;
+      notify("status");
+      trayMenu();
+    } },
+    { type: "separator" },
+    { label: "设置…", click: async () => {
+      await showPanel();
+      notify("settings");
+    } },
+    { label: "退出 Paste", click: () => {
+      quitting = true;
+      electron.app.quit();
+    } }
+  ]));
+  tray.setToolTip(paused ? "Paste · 已暂停记录" : "Paste · 随时找回复制的内容");
+}
+async function state() {
+  const shortcut = shortcuts.status();
+  return { paused, bridgeReady: bridge.ready, warning: warning || shortcut.error, shortcut, settings, stats: await store.call("stats"), boards: await store.call("boards") };
+}
+function panelBounds(target) {
+  const display = target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
+  const area = display.workArea;
+  const height = Math.max(260, Math.min(settings.panelHeight, area.height - 40));
+  return { x: area.x + 12, y: area.y + area.height - height - 12, width: Math.max(600, area.width - 24), height };
+}
+async function showPanel() {
+  if (testing) testMetrics.lastShowAttempt = { visible: window?.isVisible(), pasting, hiding, showing, recording: shortcuts?.status().recording };
+  if (!window || window.isDestroyed() || pasting || shortcuts.status().recording) return;
+  if (hiding || showing) {
+    queuedToggle = !queuedToggle;
+    return;
+  }
+  if (window.isVisible()) {
+    await hidePanel();
+    return;
+  }
+  const start = performance.now();
+  panelStarted = start;
+  const id = ++panelRequest;
+  showing = true;
+  try {
+    const target = await fastBridge("capture");
+    targetValid = !!target?.valid;
+    window.setBounds(panelBounds(target));
+    window.show();
+    window.focus();
+    notify("show", String(id));
+    if (testing) {
+      testMetrics.panelShowId = id;
+      testMetrics.panelShowMs = performance.now() - start;
+    }
+  } finally {
+    showing = false;
+    flushToggle();
+  }
+}
+async function hidePanel(restore = true) {
+  shortcuts.cancelRecording();
+  if (hiding) return;
+  hiding = true;
+  try {
+    if (window.isVisible()) {
+      notify("hide");
+      await sleep(140);
+    }
+    if (!window.isDestroyed()) window.hide();
+    if (restore) await fastBridge("restore");
+  } finally {
+    hiding = false;
+    flushToggle();
+  }
+}
+async function readCapture(meta, force = false) {
+  if (!force && paused || meta.excluded) return;
+  if (settings.excludedApps.some((value) => value.toLowerCase() === meta.source.toLowerCase() || value.toLowerCase() === node_path.basename(meta.path).toLowerCase() || value.toLowerCase() === meta.path.toLowerCase())) return;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const before = await bridge.call("ping");
+      if (!force && before.sequence !== meta.sequence) return;
+      const items = await electron.clipboard.read();
+      if (items.some((item) => item.types.some((t) => t.includes("application/x.paste-local")))) return;
+      const payload = {};
+      for (const item of items) for (const type2 of item.types) {
+        if (["text/plain", "text/html", "text/rtf", "image/png", "image/jpeg"].includes(type2)) {
+          const value = await item.getType(type2);
+          if (value instanceof Blob) payload[type2] = Buffer.from(await value.arrayBuffer());
+        }
+      }
+      const after = await bridge.call("ping");
+      if (after.sequence !== before.sequence) return;
+      const html = payload["text/html"]?.toString("utf8") || "";
+      const text = payload["text/plain"]?.toString("utf8") || html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<br\s*\/?>|<\/p>|<\/div>/gi, "\n").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
+      const rtf = payload["text/rtf"]?.toString("base64") || "";
+      const pixels = payload["image/png"] || payload["image/jpeg"];
+      if (!pixels && !text.trim() && !html.trim()) return;
+      const id = node_crypto.randomUUID(), now = Date.now();
+      const type = pixels ? "image" : /^https?:\/\/\S+$/i.test(text.trim()) ? "link" : "text";
+      const hash = node_crypto.createHash("sha256").update(pixels || JSON.stringify([type, text, html, rtf])).digest("hex");
+      const clip = {
+        id,
+        type,
+        title: type === "image" ? "图片" : text.trim().split(/\r?\n/)[0].slice(0, 100) || "富文本",
+        text,
+        html,
+        rtf,
+        image: "",
+        thumb: "",
+        width: 0,
+        height: 0,
+        source: meta.source || "未知应用",
+        sourcePath: meta.path || "",
+        copiedAt: now,
+        createdAt: now,
+        hash,
+        bytes: Object.values(payload).reduce((n, b) => n + b.length, 0),
+        boardIds: []
+      };
+      if (clip.bytes > Math.min(settings.maxBytes, 100 * 1024 * 1024)) throw new Error("此内容超过单条 100 MB 或存储上限，未记录");
+      if (pixels) {
+        const image = electron.nativeImage.createFromBuffer(pixels);
+        if (image.isEmpty()) return;
+        const size = image.getSize();
+        clip.width = size.width;
+        clip.height = size.height;
+        const png = image.toPNG(), thumb = image.resize({ width: Math.min(640, size.width) }).toPNG();
+        clip.image = `${id}.png`;
+        clip.thumb = `${id}-thumb.png`;
+        clip.bytes = png.length + thumb.length;
+        node_fs.writeFileSync(node_path.join(assetRoot, clip.image), png);
+        node_fs.writeFileSync(node_path.join(assetRoot, clip.thumb), thumb);
+      }
+      await store.call("add", clip);
+      warning = "";
+      notify("data");
+      return;
+    } catch (e) {
+      if (attempt < 3) await sleep(40 * (attempt + 1));
+      else report(e instanceof Error ? e.message : "暂时无法读取剪贴板");
+    }
+  }
+}
+async function pasteClip(id, plain = false, copyOnly = false) {
+  if (pasting) return { ok: false, message: "正在粘贴，请稍候" };
+  pasting = true;
+  try {
+    const clip = await store.call("get", id);
+    if (!clip) throw new Error("记录已不存在");
+    const data = { "web application/x.paste-local": new Blob(["1"]) };
+    if (clip.type === "image") {
+      if (!node_fs.existsSync(node_path.join(assetRoot, clip.image))) throw new Error("图片文件已丢失");
+      data["image/png"] = new Blob([new Uint8Array(node_fs.readFileSync(node_path.join(assetRoot, clip.image)))], { type: "image/png" });
+    } else {
+      data["text/plain"] = new Blob([clip.text], { type: "text/plain" });
+      if (!plain && clip.html) data["text/html"] = new Blob([clip.html], { type: "text/html" });
+      if (!plain && clip.rtf) data["text/rtf"] = new Blob([new Uint8Array(Buffer.from(clip.rtf, "base64"))], { type: "text/rtf" });
+    }
+    await electron.clipboard.write([new electron.ClipboardItem(data)]);
+    if (copyOnly) return { ok: true, message: "已复制到剪贴板" };
+    window.hide();
+    if (!targetValid) throw new Error("内容已复制，请回到目标应用按 Ctrl+V");
+    await bridge.call("paste");
+    return { ok: true, message: "已发送粘贴" };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "请手动 Ctrl+V";
+    report(message);
+    if (!window.isVisible() && electron.Notification.isSupported()) new electron.Notification({ title: "Paste", body: message }).show();
+    return { ok: false, message };
+  } finally {
+    pasting = false;
+  }
+}
+function string(value, max = 200) {
+  if (typeof value !== "string" || value.length > max) throw new Error("输入内容无效");
+  return value;
+}
+function ids(value) {
+  if (!Array.isArray(value) || value.length > 1e4) throw new Error("选择无效");
+  return value.map((id) => string(id, 100));
+}
+function validateQuery(value) {
+  if (!value || typeof value !== "object") throw new Error("查询无效");
+  const q = value;
+  if (q.search !== void 0) string(q.search, 1e3);
+  if (q.source !== void 0) string(q.source);
+  if (q.boardId !== void 0) string(q.boardId, 100);
+  if (q.type && !["text", "link", "image"].includes(q.type)) throw new Error("类型无效");
+  for (const key of ["since", "offset", "limit"]) if (q[key] !== void 0 && (!Number.isFinite(q[key]) || q[key] < 0)) throw new Error("查询范围无效");
+  return { search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
+}
+let settingsWrites = Promise.resolve();
+async function saveSettings(patch) {
+  const result = settingsWrites.then(() => applySettings(patch));
+  settingsWrites = result.catch(() => {
+  });
+  return result;
+}
+async function applySettings(patch) {
+  const next = { ...settings };
+  if (!patch || typeof patch !== "object") throw new Error("设置无效");
+  if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
+  if (patch.theme !== void 0) {
+    if (!["system", "dark", "light"].includes(patch.theme)) throw new Error("主题无效");
+    next.theme = patch.theme;
+  }
+  if (patch.retentionDays !== void 0) {
+    if (![0, 7, 30, 90].includes(patch.retentionDays)) throw new Error("保留期限无效");
+    next.retentionDays = patch.retentionDays;
+  }
+  if (patch.maxBytes !== void 0) {
+    if (!Number.isFinite(patch.maxBytes) || patch.maxBytes < 64 * 1024 * 1024 || patch.maxBytes > 20 * 1024 ** 3) throw new Error("空间上限应为 64 MB–20 GB");
+    next.maxBytes = patch.maxBytes;
+  }
+  if (patch.excludedApps !== void 0) {
+    if (!Array.isArray(patch.excludedApps) || patch.excludedApps.length > 100) throw new Error("最多排除 100 个应用");
+    next.excludedApps = patch.excludedApps.map((s) => string(s, 500).trim()).filter(Boolean);
+  }
+  if (patch.launchAtLogin !== void 0) {
+    if (typeof patch.launchAtLogin !== "boolean") throw new Error("启动设置无效");
+    next.launchAtLogin = patch.launchAtLogin;
+  }
+  const persist = async () => {
+    await store.call("saveSettings", next);
+    if (patch.launchAtLogin !== void 0) electron.app.setLoginItemSettings({ openAtLogin: next.launchAtLogin, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: ["--startup"] });
+  };
+  if (patch.shortcut !== void 0) await shortcuts.save(next.shortcut, persist);
+  else await persist();
+  settings = next;
+  electron.nativeTheme.themeSource = settings.theme;
+  notify("data");
+}
+function setupIPC() {
+  electron.ipcMain.handle("paste:call", async (event, method, ...args) => {
+    if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("请求来源无效");
+    switch (method) {
+      case "state":
+        return state();
+      case "query":
+        return store.call("query", validateQuery(args[0]));
+      case "get":
+        return store.call("get", string(args[0], 100));
+      case "update": {
+        const p = args[1];
+        if (!p || typeof p !== "object") throw new Error("编辑内容无效");
+        await store.call("update", string(args[0], 100), { ...p.title !== void 0 ? { title: string(p.title, 160) } : {}, ...p.text !== void 0 ? { text: string(p.text, 10 * 1024 * 1024) } : {} });
+        break;
+      }
+      case "remove":
+        await store.call("remove", ids(args[0]));
+        break;
+      case "boardSave": {
+        const b = args[0];
+        if (!b || typeof b !== "object") throw new Error("分组无效");
+        const name = string(b.name, 40).trim(), color = string(b.color, 7);
+        if (!name || !/^#[\da-f]{6}$/i.test(color)) throw new Error("请输入名称并选择颜色");
+        await store.call("boardSave", { id: b.id ? string(b.id, 100) : void 0, name, color });
+        break;
+      }
+      case "boardDelete":
+        await store.call("boardDelete", string(args[0], 100));
+        break;
+      case "boardMove":
+        if (![1, -1].includes(args[1])) throw new Error("顺序无效");
+        await store.call("boardMove", string(args[0], 100), args[1]);
+        break;
+      case "pin":
+        if (typeof args[2] !== "boolean") throw new Error("收藏状态无效");
+        await store.call("pin", ids(args[0]), string(args[1], 100), args[2]);
+        break;
+      case "paste":
+        return pasteClip(string(args[0], 100), !!args[1], !!args[2]);
+      case "settings":
+        await saveSettings(args[0]);
+        return;
+      case "shortcutRecord": {
+        if (typeof args[0] !== "boolean") throw new Error("录入状态无效");
+        if (args[0]) {
+          if (!testing && !window.isFocused()) throw new Error("请先打开并聚焦设置窗口");
+          shortcuts.beginRecording();
+        } else shortcuts.cancelRecording();
+        return;
+      }
+      case "panelReady": {
+        if (!Number.isSafeInteger(args[0]) || !["frame", "settled"].includes(args[1])) throw new Error("绘制状态无效");
+        if (testing && args[0] === panelRequest && window.isVisible()) {
+          const elapsed = performance.now() - panelStarted;
+          if (args[1] === "frame") testMetrics.panelFirstFrameMs = elapsed;
+          else {
+            testMetrics.panelSettledMs = elapsed;
+            testMetrics.panelSettledId = args[0];
+          }
+        }
+        return;
+      }
+      case "pause":
+        if (typeof args[0] !== "boolean") throw new Error("状态无效");
+        paused = args[0];
+        trayMenu();
+        notify("status");
+        return;
+      case "clearHistory":
+        await store.call("clearHistory");
+        break;
+      case "hide":
+        return hidePanel();
+      case "resize": {
+        const height = Number(args[0]);
+        if (!Number.isFinite(height)) throw new Error("高度无效");
+        settings.panelHeight = Math.max(260, Math.min(height, 800));
+        const b = window.getBounds();
+        const area = electron.screen.getDisplayMatching(b).workArea;
+        const h = Math.min(settings.panelHeight, area.height - 40);
+        window.setBounds({ ...b, height: Math.round(h), y: area.y + area.height - Math.round(h) - 12 });
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          void store.call("saveSettings", { panelHeight: settings.panelHeight }).catch(() => {
+          });
+        }, 400);
+        return;
+      }
+      case "openLink": {
+        const url = new URL(string(args[0], 4e3));
+        if (!["https:", "http:"].includes(url.protocol)) throw new Error("链接协议无效");
+        await electron.shell.openExternal(url.toString());
+        return;
+      }
+      default:
+        throw new Error("不支持的操作");
+    }
+    notify("data");
+  });
+}
+const testMetrics = {};
+async function run() {
+  electron.app.setAppUserModelId("local.paste.desktop");
+  node_fs.mkdirSync(assetRoot, { recursive: true });
+  store = new Store(root);
+  await store.ready;
+  settings = await store.call("settings");
+  shortcuts = new ShortcutManager(settings.shortcut, () => {
+    if (testing) testMetrics.shortcutTriggers = Number(testMetrics.shortcutTriggers || 0) + 1;
+    void showPanel().catch(() => report("面板暂时无法打开，请点击托盘重试"));
+  }, () => notify("status"), async (value) => {
+    if (testing) testMetrics.shortcutCallbacks = Number(testMetrics.shortcutCallbacks || 0) + 1;
+    const accepted = await fastBridge("acceptShortcut", { accelerator: value }, 32);
+    if (testing) testMetrics.lastShortcutAccepted = accepted === void 0 ? "timeout" : accepted;
+    return accepted !== false;
+  }, (detail) => {
+    if (testing) {
+      testMetrics.rawShortcutCallbacks = Number(testMetrics.rawShortcutCallbacks || 0) + 1;
+      testMetrics.rawShortcutState = detail;
+    }
+  });
+  electron.nativeTheme.themeSource = settings.theme;
+  electron.protocol.handle("paste-asset", (request) => {
+    try {
+      const url = new URL(request.url), file = decodeURIComponent(url.pathname.slice(1));
+      if (url.hostname !== "local" || !/^[a-f0-9-]+(?:-thumb)?\.png$/.test(file)) return new Response("Not found", { status: 404 });
+      return electron.net.fetch(node_url.pathToFileURL(node_path.join(assetRoot, file)).toString());
+    } catch {
+      return new Response("Not found", { status: 404 });
+    }
+  });
+  bridge = new NativeBridge(bridgePath, testing);
+  bridge.on("ready", () => {
+    warning = "";
+    notify("status");
+  });
+  bridge.on("unavailable", (message) => report(message));
+  bridge.on("clipboard", (meta) => {
+    capturing = capturing.then(() => readCapture(meta)).catch(() => report("采集暂不可用，请暂停后重试"));
+  });
+  bridge.start();
+  window = new electron.BrowserWindow({
+    ...panelBounds(),
+    frame: false,
+    transparent: true,
+    show: false,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    backgroundColor: "#00000000",
+    icon: iconPath,
+    webPreferences: { preload: node_path.join(__dirname, "../preload/index.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (e) => e.preventDefault());
+  window.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  window.on("close", (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      window.hide();
+    }
+  });
+  window.on("blur", () => {
+    if (!testing) shortcuts.cancelRecording();
+    if (!testing && !pasting) window.hide();
+  });
+  window.webContents.on("render-process-gone", () => shortcuts.cancelRecording());
+  setupIPC();
+  const icon = electron.nativeImage.createFromPath(iconPath);
+  tray = new electron.Tray(icon.resize({ width: 24, height: 24 }));
+  trayMenu();
+  tray.on("click", () => void showPanel());
+  if (!testing && !demo) shortcuts.start();
+  electron.nativeTheme.on("updated", () => notify("theme"));
+  electron.screen.on("display-metrics-changed", () => {
+    if (window.isVisible()) window.setBounds(panelBounds());
+  });
+  if (process.env.ELECTRON_RENDERER_URL && !electron.app.isPackaged) await window.loadURL(process.env.ELECTRON_RENDERER_URL);
+  else await window.loadFile(node_path.join(__dirname, "../renderer/index.html"));
+  setInterval(() => {
+    void store.call("cleanup").then(() => notify("data")).catch(() => report("历史清理失败，请检查存储空间"));
+  }, 36e5).unref();
+  panelReady = true;
+  if (testing) await runSelfTest();
+  else if (demo || manualLaunchPending || !process.argv.includes("--startup")) await showPanel();
+}
+async function runSelfTest() {
+  const { selfTest } = await Promise.resolve().then(() => require("./chunks/selftest-BcnHpp9S.js"));
+  try {
+    await selfTest({ store, bridge, window, state, readCapture, pasteClip, showPanel, root, testMetrics, notify, setPaused: (value) => {
+      paused = value;
+    }, setSettings: (patch) => saveSettings(patch) });
+    quitting = true;
+    electron.app.exit(0);
+  } catch (e) {
+    node_fs.writeFileSync(node_path.join(testDiagnostics, "test-failure.txt"), String(e instanceof Error ? e.stack : e));
+    quitting = true;
+    electron.app.exit(1);
+  }
+}
+if (!electron.app.requestSingleInstanceLock()) electron.app.quit();
+else {
+  electron.app.on("second-instance", (_event, args) => {
+    if (args.includes("--startup")) return;
+    if (!panelReady) { manualLaunchPending = true; return; }
+    if (window.isVisible()) window.focus();
+    else if (!showing) void showPanel();
+  });
+  electron.app.whenReady().then(run).catch((e) => {
+    node_fs.mkdirSync(root, { recursive: true });
+    node_fs.writeFileSync(node_path.join(root, "startup-failure.txt"), String(e.stack || e));
+    if (testing) node_fs.writeFileSync(node_path.join(testDiagnostics, "startup-failure.txt"), String(e.stack || e));
+    else electron.dialog.showErrorBox("Paste 无法启动", "请查看应用数据目录中的 startup-failure.txt。" + String(e.message || e));
+    electron.app.exit(1);
+  });
+}
+electron.app.on("before-quit", () => {
+  quitting = true;
+  bridge?.stop();
+  shortcuts?.dispose();
+  electron.globalShortcut.unregisterAll();
+});
+electron.app.on("window-all-closed", () => {
+});
+exports.ShortcutManager = ShortcutManager;
+exports.Store = Store;
+exports.normalizeShortcut = normalizeShortcut;
+exports.shortcutFromCode = shortcutFromCode;

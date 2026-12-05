@@ -1,0 +1,212 @@
+"use strict";
+const Database = require("better-sqlite3");
+const node_worker_threads = require("node:worker_threads");
+const node_crypto = require("node:crypto");
+const node_path = require("node:path");
+const node_fs = require("node:fs");
+const types = require("./chunks/types-BLuK7iaR.js");
+const root = node_worker_threads.workerData.root;
+node_fs.mkdirSync(node_path.join(root, "images"), { recursive: true });
+const db = new Database(node_path.join(root, "history.sqlite"));
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
+const schema = db.pragma("user_version", { simple: true });
+if (schema > 1) throw new Error("此数据库来自较新版本，请升级应用");
+if (schema === 0) db.transaction(() => {
+  db.exec(`
+    CREATE TABLE clips(id TEXT PRIMARY KEY,type TEXT NOT NULL,title TEXT NOT NULL,text TEXT NOT NULL DEFAULT '',html TEXT NOT NULL DEFAULT '',rtf TEXT NOT NULL DEFAULT '',image TEXT NOT NULL DEFAULT '',thumb TEXT NOT NULL DEFAULT '',width INTEGER NOT NULL DEFAULT 0,height INTEGER NOT NULL DEFAULT 0,source TEXT NOT NULL,sourcePath TEXT NOT NULL DEFAULT '',copiedAt INTEGER NOT NULL,createdAt INTEGER NOT NULL,hash TEXT UNIQUE NOT NULL,bytes INTEGER NOT NULL);
+    CREATE INDEX clips_time ON clips(copiedAt DESC,id);
+    CREATE INDEX clips_type_time ON clips(type,copiedAt DESC);
+    CREATE TABLE boards(id TEXT PRIMARY KEY,name TEXT NOT NULL,color TEXT NOT NULL,position INTEGER NOT NULL);
+    CREATE TABLE pins(clipId TEXT REFERENCES clips(id) ON DELETE CASCADE,boardId TEXT REFERENCES boards(id) ON DELETE CASCADE,PRIMARY KEY(clipId,boardId));
+    CREATE INDEX pins_board ON pins(boardId,clipId);
+    CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+    PRAGMA user_version = 1;
+  `);
+})();
+function settings() {
+  const out = { ...types.defaults };
+  for (const row of db.prepare("SELECT key,value FROM settings").all()) {
+    try {
+      out[row.key] = JSON.parse(row.value);
+    } catch {
+    }
+  }
+  return out;
+}
+function withPins(row) {
+  if (!row) return null;
+  const clip = row;
+  clip.boardIds = db.prepare("SELECT boardId FROM pins WHERE clipId=?").all(clip.id).map((p) => p.boardId);
+  return clip;
+}
+function imagesGC() {
+  const referenced = new Set(db.prepare("SELECT image,thumb FROM clips WHERE image!=''").all().flatMap((c) => [c.image, c.thumb]));
+  for (const file of node_fs.readdirSync(node_path.join(root, "images"))) {
+    if (!referenced.has(file) && Date.now() - node_fs.statSync(node_path.join(root, "images", file)).mtimeMs > 6e4) {
+      try {
+        node_fs.unlinkSync(node_path.join(root, "images", file));
+      } catch {
+      }
+    }
+  }
+}
+function cleanup(sweepImages = true) {
+  const s = settings();
+  let removed = 0;
+  db.transaction(() => {
+    if (s.retentionDays > 0) removed += db.prepare("DELETE FROM clips WHERE copiedAt < ? AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id)").run(Date.now() - s.retentionDays * 864e5).changes;
+    let bytes = db.prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM clips").get().bytes;
+    if (bytes <= s.maxBytes) return;
+    const candidates = db.prepare("SELECT id,bytes FROM clips WHERE NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) ORDER BY copiedAt ASC").all();
+    for (const c of candidates) {
+      if (bytes <= s.maxBytes) break;
+      db.prepare("DELETE FROM clips WHERE id=?").run(c.id);
+      bytes -= c.bytes;
+      removed++;
+    }
+  })();
+  if (removed || sweepImages) imagesGC();
+  return removed;
+}
+const columns = ["id", "type", "title", "text", "html", "rtf", "image", "thumb", "width", "height", "source", "sourcePath", "copiedAt", "createdAt", "hash", "bytes"];
+const insert = db.prepare(`INSERT INTO clips(${columns.join(",")}) VALUES(${columns.map((c) => "@" + c).join(",")})`);
+const methods = {
+  settings,
+  saveSettings(patch) {
+    db.transaction(() => {
+      for (const [key, value] of Object.entries(patch)) db.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, JSON.stringify(value));
+    })();
+    cleanup();
+    return settings();
+  },
+  query(q) {
+    const conditions = [], args = [];
+    if (q.search?.trim()) {
+      const term = "%" + q.search.trim().replace(/[!%_]/g, "!$&") + "%";
+      conditions.push("(text LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!' OR source LIKE ? ESCAPE '!')");
+      args.push(term, term, term);
+    }
+    if (q.type) {
+      conditions.push("type=?");
+      args.push(q.type);
+    }
+    if (q.source) {
+      conditions.push("source=?");
+      args.push(q.source);
+    }
+    if (q.since) {
+      conditions.push("copiedAt>=?");
+      args.push(q.since);
+    }
+    if (q.boardId) {
+      conditions.push("EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id AND boardId=?)");
+      args.push(q.boardId);
+    }
+    const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
+    const total = db.prepare(`SELECT COUNT(*) AS count FROM clips ${where}`).get(...args).count;
+    const items = db.prepare(`SELECT * FROM clips ${where} ORDER BY copiedAt DESC,id DESC LIMIT ? OFFSET ?`).all(...args, Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    if (items.length) {
+      const rowsById = new Map(items.map(row => {row.boardIds = [];return [row.id,row]}));
+      const marks = items.map(() => "?").join(",");
+      for (const pin of db.prepare("SELECT clipId,boardId FROM pins WHERE clipId IN (" + marks + ") ORDER BY clipId,boardId").all(...rowsById.keys())) {
+        rowsById.get(pin.clipId).boardIds.push(pin.boardId);
+      }
+    }
+    return { total, items };
+  },
+  get(id) {
+    return withPins(db.prepare("SELECT * FROM clips WHERE id=?").get(id));
+  },
+  add(clip) {
+    const existing = db.prepare("SELECT id FROM clips WHERE hash=?").get(clip.hash);
+    if (existing) {
+      db.prepare("UPDATE clips SET copiedAt=?,source=?,sourcePath=? WHERE id=?").run(clip.copiedAt, clip.source, clip.sourcePath, existing.id);
+      return { id: existing.id, duplicate: true };
+    }
+    const s = settings();
+    const pinned = db.prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM clips WHERE EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id)").get().bytes;
+    if (clip.bytes > s.maxBytes || pinned + clip.bytes > s.maxBytes) throw new Error("收藏已占满空间或内容过大，请提高空间上限或清理收藏");
+    insert.run(clip);
+    cleanup(false);
+    return { id: clip.id, duplicate: false };
+  },
+  update(id, patch) {
+    const clip = methods.get(id);
+    if (!clip) throw new Error("记录不存在");
+    if (patch.title !== void 0) clip.title = patch.title.trim().slice(0, 160) || "未命名";
+    if (patch.text !== void 0) {
+      if (clip.type === "image") throw new Error("图片不支持文本编辑");
+      clip.text = patch.text;
+      clip.html = "";
+      clip.rtf = "";
+      clip.type = /^https?:\/\/\S+$/i.test(clip.text.trim()) ? "link" : "text";
+      clip.hash = node_crypto.createHash("sha256").update(JSON.stringify([clip.type, clip.text, "", ""])).digest("hex");
+      clip.bytes = Buffer.byteLength(clip.text);
+      const collision = db.prepare("SELECT id FROM clips WHERE hash=? AND id!=?").get(clip.hash, id);
+      if (collision) throw new Error("相同内容已存在，请使用已有记录");
+    }
+    db.prepare("UPDATE clips SET title=@title,text=@text,html=@html,rtf=@rtf,type=@type,hash=@hash,bytes=@bytes WHERE id=@id").run(clip);
+    if (patch.text !== void 0) cleanup(false);
+  },
+  remove(ids) {
+    db.transaction(() => {
+      for (const id of ids) db.prepare("DELETE FROM clips WHERE id=?").run(id);
+    })();
+    imagesGC();
+  },
+  boards() {
+    return db.prepare("SELECT boards.*,COUNT(pins.clipId) AS count FROM boards LEFT JOIN pins ON pins.boardId=boards.id GROUP BY boards.id ORDER BY position,id").all();
+  },
+  boardSave(board) {
+    if (board.id) db.prepare("UPDATE boards SET name=?,color=? WHERE id=?").run(board.name.trim(), board.color, board.id);
+    else db.prepare("INSERT INTO boards VALUES(?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM boards))").run(node_crypto.randomUUID(), board.name.trim(), board.color);
+  },
+  boardDelete(id) {
+    db.prepare("DELETE FROM boards WHERE id=?").run(id);
+  },
+  boardMove(id, dir) {
+    const boards = methods.boards();
+    const from = boards.findIndex((b) => b.id === id), to = from + Math.sign(dir);
+    if (from < 0 || to < 0 || to >= boards.length) return;
+    [boards[from], boards[to]] = [boards[to], boards[from]];
+    db.transaction(() => boards.forEach((b, i) => db.prepare("UPDATE boards SET position=? WHERE id=?").run(i, b.id)))();
+  },
+  pin(ids, board, value) {
+    db.transaction(() => {
+      for (const id of ids) {
+        if (value) db.prepare("INSERT OR IGNORE INTO pins VALUES(?,?)").run(id, board);
+        else db.prepare("DELETE FROM pins WHERE clipId=? AND boardId=?").run(id, board);
+      }
+    })();
+  },
+  stats() {
+    return { ...db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM clips").get(), sources: db.prepare("SELECT DISTINCT source FROM clips ORDER BY source").all().map((c) => c.source) };
+  },
+  clearHistory() {
+    db.prepare("DELETE FROM clips WHERE NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id)").run();
+    imagesGC();
+  },
+  cleanup,
+  // Tests use a separate disposable directory, never the user's history.
+  seed(clips) {
+    db.transaction(() => clips.forEach((c) => insert.run(c)))();
+    return clips.length;
+  },
+  integrity() {
+    return { result: db.pragma("integrity_check", { simple: true }), images: node_fs.readdirSync(node_path.join(root, "images")).length, databaseBytes: node_fs.statSync(node_path.join(root, "history.sqlite")).size };
+  },
+  close() {
+    db.close();
+  }
+};
+cleanup();
+node_worker_threads.parentPort.on("message", ({ id, method, args }) => {
+  try {
+    if (!Object.prototype.hasOwnProperty.call(methods, method)) throw new Error("未知数据操作");
+    node_worker_threads.parentPort.postMessage({ id, ok: true, result: methods[method](...args) });
+  } catch (e) {
+    node_worker_threads.parentPort.postMessage({ id, ok: false, error: e instanceof Error ? e.message : "数据库操作失败" });
+  }
+});
+node_worker_threads.parentPort.postMessage({ ready: true });
