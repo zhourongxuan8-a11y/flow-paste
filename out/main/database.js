@@ -55,10 +55,10 @@ function cleanup(sweepImages = true) {
   const s = settings();
   let removed = 0;
   db.transaction(() => {
-    if (s.retentionDays > 0) removed += db.prepare("DELETE FROM clips WHERE copiedAt < ? AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id)").run(Date.now() - s.retentionDays * 864e5).changes;
+    if (s.retentionDays > 0) removed += db.prepare("DELETE FROM clips WHERE copiedAt < ? AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) AND NOT EXISTS(SELECT 1 FROM details WHERE clipId=clips.id AND kind!='clip')").run(Date.now() - s.retentionDays * 864e5).changes;
     let bytes = db.prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM clips").get().bytes;
     if (bytes <= s.maxBytes) return;
-    const candidates = db.prepare("SELECT id,bytes FROM clips WHERE NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) ORDER BY copiedAt ASC").all();
+    const candidates = db.prepare("SELECT id,bytes FROM clips WHERE NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) AND NOT EXISTS(SELECT 1 FROM details WHERE clipId=clips.id AND kind!='clip') ORDER BY copiedAt ASC").all();
     for (const c of candidates) {
       if (bytes <= s.maxBytes) break;
       db.prepare("DELETE FROM clips WHERE id=?").run(c.id);
@@ -71,8 +71,10 @@ function cleanup(sweepImages = true) {
 }
 const columns = ["id", "type", "title", "text", "html", "rtf", "image", "thumb", "width", "height", "source", "sourcePath", "copiedAt", "createdAt", "hash", "bytes"];
 const insert = db.prepare(`INSERT INTO clips(${columns.join(",")}) VALUES(${columns.map((c) => "@" + c).join(",")})`);
+const library = require("./library.js")(db,insert,settings);
 const methods = {
-  ...require("./backup.js")({ db, root, insert, settings }),
+  librarySave:library.save, arrange:library.arrange, triggers:library.triggers,
+  ...require("./backup.js")({ db, root, insert, settings, library }),
   settings,
   saveSettings(patch) {
     db.transaction(() => {
@@ -83,10 +85,19 @@ const methods = {
   },
   query(q) {
     const conditions = [], args = [];
+    if(q.library) conditions.push("id IN (SELECT clipId FROM details WHERE kind!='clip')");
+    if(q.tag){
+      conditions.push("id IN (SELECT d.clipId FROM details d,json_each(d.tags) j WHERE j.value=?)");
+      args.push(q.tag);
+    }
+    if(q.category){
+      conditions.push("category(type,substr(text,1,2048))=?");
+      args.push(q.category);
+    }
     if (q.search?.trim()) {
       const term = "%" + q.search.trim().replace(/[!%_]/g, "!$&") + "%";
-      conditions.push("(text LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!' OR source LIKE ? ESCAPE '!')");
-      args.push(term, term, term);
+      conditions.push("(text LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!' OR source LIKE ? ESCAPE '!' OR id IN (SELECT clipId FROM details WHERE tags LIKE ? ESCAPE '!' OR triggerKey LIKE ? ESCAPE '!'))");
+      args.push(term, term, term, term, term);
     }
     if (q.type) {
       conditions.push("type=?");
@@ -101,12 +112,16 @@ const methods = {
       args.push(q.since);
     }
     if (q.boardId) {
-      conditions.push("EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id AND boardId=?)");
+      conditions.push("id IN (SELECT clipId FROM pins WHERE boardId=?)");
       args.push(q.boardId);
     }
     const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
-    const total = db.prepare(`SELECT COUNT(*) AS count FROM clips ${where}`).get(...args).count;
-    const items = db.prepare(`SELECT * FROM clips ${where} ORDER BY copiedAt DESC,id DESC LIMIT ? OFFSET ?`).all(...args, Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    const total = q.quick ? 0 : db.prepare(`SELECT COUNT(*) AS count FROM clips ${where}`).get(...args).count;
+    const join = q.boardId ? "LEFT JOIN layout l ON l.clipId=clips.id AND l.boardId=?" : "";
+    const order = q.boardId ? "coalesce(l.top,0) DESC,l.rank IS NULL,l.rank," : "";
+    const fields = !q.summary&&!q.quick?"clips.*":q.quick ? "id,title,type,source" : "id,type,title,text,thumb,image,width,height,source,copiedAt,bytes,html!='' html,rtf!='' rtf";
+    const items = db.prepare("SELECT "+fields+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+order+"copiedAt DESC,id DESC LIMIT ? OFFSET ?").all(...(q.boardId?[q.boardId]:[]),...args, Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    if(q.quick) return {total:items.length,items};
     if (items.length) {
       const rowsById = new Map(items.map(row => {row.boardIds = [];return [row.id,row]}));
       const marks = items.map(() => "?").join(",");
@@ -114,10 +129,11 @@ const methods = {
         rowsById.get(pin.clipId).boardIds.push(pin.boardId);
       }
     }
-    return { total, items };
+    return { total, items:library.decoratePage(items) };
   },
   get(id) {
-    return withPins(db.prepare("SELECT * FROM clips WHERE id=?").get(id));
+    const row=withPins(db.prepare("SELECT * FROM clips WHERE id=?").get(id));
+    return row && library.decorate(row);
   },
   add(clip) {
     const existing = db.prepare("SELECT id FROM clips WHERE hash=?").get(clip.hash);
@@ -126,7 +142,7 @@ const methods = {
       return { id: existing.id, duplicate: true };
     }
     const s = settings();
-    const pinned = db.prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM clips WHERE EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id)").get().bytes;
+    const pinned = db.prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM clips WHERE EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) OR EXISTS(SELECT 1 FROM details WHERE clipId=clips.id AND kind!='clip')").get().bytes;
     if (clip.bytes > s.maxBytes || pinned + clip.bytes > s.maxBytes) throw new Error("收藏已占满空间或内容过大，请提高空间上限或清理收藏");
     insert.run(clip);
     cleanup(false);
@@ -182,10 +198,10 @@ const methods = {
     })();
   },
   stats() {
-    return { ...db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM clips").get(), sources: db.prepare("SELECT DISTINCT source FROM clips ORDER BY source").all().map((c) => c.source) };
+    return { tags:library.tags(), ...db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM clips").get(), sources: db.prepare("SELECT DISTINCT source FROM clips ORDER BY source").all().map((c) => c.source) };
   },
   clearHistory() {
-    db.prepare("DELETE FROM clips WHERE NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id)").run();
+    db.prepare("DELETE FROM clips WHERE NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) AND NOT EXISTS(SELECT 1 FROM details WHERE clipId=clips.id AND kind!='clip')").run();
     imagesGC();
   },
   cleanup,
@@ -201,7 +217,7 @@ const methods = {
     db.close();
   }
 };
-cleanup();
+cleanup(false);
 node_worker_threads.parentPort.on("message", ({ id, method, args }) => {
   try {
     if (!Object.prototype.hasOwnProperty.call(methods, method)) throw new Error("未知数据操作");

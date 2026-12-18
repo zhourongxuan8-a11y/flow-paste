@@ -72,6 +72,44 @@ async function test() {
     assert.equal((await call("settings")).panelPosition,"bottom");
     assert.equal((await call("integrity")).result,"ok");
   });
+  await database("library",async call=>{
+    await call("boardSave",{name:"工作",color:"#123456"});
+    const boardId=(await call("boards"))[0].id;
+    const save=(text,trigger="")=>call("librarySave",{kind:"phrase",title:text,text,trigger,tags:["沟通","常用"],boardId});
+    const a=await save("你好，{{姓名}}"),b=await save("example@example.org",";yx");
+    await assert.rejects(save("不应保存",";yx"),/缩写/);
+    const p=await call("librarySave",{kind:"profile",title:"资料",fields:[{name:"姓名",value:"示例"}],tags:[]});
+    assert.equal((await call("query",{category:"邮箱"})).total,1);
+    assert.equal((await call("query",{search:"沟通"})).total,2);
+    assert.equal((await call("query",{tag:"常用",library:true})).total,2);
+    assert.equal((await call("query",{quick:true,search:";yx"})).items[0].id,b);
+    const [first,second]=(await call("query",{boardId})).items;
+    await call("arrange",boardId,first.id,second.id);
+    assert.equal((await call("query",{boardId})).items[0].id,second.id);
+    await call("arrange",boardId,first.id,second.id);
+    assert.equal((await call("query",{boardId})).items[0].id,first.id);
+    await call("arrange",boardId,b,"toggle");
+    assert.equal((await call("query",{boardId})).items[0].id,b);
+    await call("clearHistory");
+    assert.equal((await call("get",p)).fields[0].value,"示例");
+    await call("exportData",file);
+  });
+  await database("restore-library",async call=>{
+    await call("importData",file);
+    await call("importData",file);
+    const boardId=(await call("boards"))[0].id;
+    const rows=(await call("query",{boardId})).items;
+    assert.equal(rows[0].fixed,1);
+    assert.equal(rows[0].trigger,";yx");
+    assert.deepEqual(await call("triggers"),[{key:";yx",text:"example@example.org"}]);
+    assert.equal((await call("query",{library:true})).total,3);
+    assert.equal((await call("query",{search:"示例"})).items[0].fields[0].value,"示例");
+    await call("pin",[rows[0].id],boardId,false);
+    await call("clearHistory");
+    assert.equal((await call("query",{library:true})).total,3);
+    assert.equal((await call("integrity")).result,"ok");
+  });
+  console.log("PASS library, triggers, tags, category, ordering and restore");
   console.log("PASS backup round trip, multi-board pins, local settings, retention, deduplication, quota and corruption rollback");
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));

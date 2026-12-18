@@ -47,7 +47,8 @@ sqlite.files = {lib, LICENSE:sqlite.files.LICENSE, 'package.json':sqlite.files['
 manifest.files.node_modules.files = {'better-sqlite3': sqlite};
 delete sqlite.unpacked;
 delete manifest.files.node_modules.unpacked;
-manifest.files.out.files.main.files['backup.js'] = { offset:'0' };
+for(const file of fs.readdirSync(path.join(root,'out/main')).filter(f=>f.endsWith('.js'))) manifest.files.out.files.main.files[file]={offset:'0'};
+manifest.files.out.files.renderer.files['tools.js']={offset:'0'};
 collect(manifest.files);
 entries.sort((a, b) => Number(a.entry.offset) - Number(b.entry.offset));
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
@@ -100,7 +101,7 @@ for (const name of runtimeFiles) {
 }
 fs.writeFileSync(path.join(target, exeName), exe);
 fs.writeFileSync(path.join(target, 'resources', 'app.asar'), Buffer.concat([prefix, ...blocks]));
-for (const name of ['icon.png', 'PasteBridge.exe']) {
+for (const name of ['icon.png', 'PasteBridge.exe', 'Expand.exe']) {
   fs.copyFileSync(path.join(root, 'resources', name), path.join(target, 'resources', name));
 }
 console.log('Prepared runtime:', target);

@@ -278,7 +278,32 @@ let manualLaunchPending = false, panelReady = false;
 let window, tray, store, bridge, settings = { ...types.defaults };
 let paused = testing || demo, warning = "", quitting = false, capturing = Promise.resolve(), resizeTimer;
 let transferring = false, pendingTarget, captureEpoch = 0;
-const docked = () => settings.panelPosition === "right";
+let returnToDock = false, quick = false, quickRegistered = false, expander, generation = 0;
+const docked = () => !quick && settings.panelPosition === "right";
+function stopExpansion() {
+  generation++;
+  const child = expander;
+  expander = undefined;
+  if (child) child.stdin.end();
+}
+async function refreshExpansion() {
+  stopExpansion();
+  if (testing || demo || paused || !settings.expand || quitting) return;
+  const token = generation;
+  const entries = await store.call("triggers");
+  if (!entries.length || token!==generation) return;
+  const child = expander = node_child_process.spawn(node_path.join(node_path.dirname(bridgePath),"Expand.exe"),[String(process.pid)],{windowsHide:true,stdio:["pipe","pipe","ignore"]});
+  const fail = () => { if (child===expander) { expander=undefined; report("缩写服务启动失败，请在设置中重新开启"); } };
+  child.on("error",fail);
+  child.on("exit",fail);
+  child.stdin.on("error",fail);
+  child.stdout.resume();
+  const encode=s=>Buffer.from(s).toString("base64");
+  for(const name of settings.excludedApps) child.stdin.write("!"+encode(node_path.basename(name))+"\n");
+  for(const {key,text} of entries) child.stdin.write(key+":"+encode(text)+"\n");
+  child.stdin.write(".\n");
+}
+function updateExpansion(){ void refreshExpansion().catch(()=>report("无法更新缩写")); }
 let targetValid = false, pasting = false, hiding = false;
 let shortcuts, showing = false;
 let queuedToggle = false, panelRequest = 0, panelStarted = 0;
@@ -314,13 +339,13 @@ function trayMenu() {
   tray.setContextMenu(electron.Menu.buildFromTemplate([
     { label: "打开 Paste", click: () => void showPanel() },
     { label: paused ? "继续记录" : "暂停记录", click: () => {
-      paused = !paused;
+      paused = !paused; updateExpansion();
       notify("status");
       trayMenu();
     } },
     { type: "separator" },
     { label: "设置…", click: async () => {
-      if (window.isVisible()) window.focus();
+      if (window.isVisible() && !quick) window.focus();
       else await showPanel();
       notify("settings");
     } },
@@ -333,11 +358,16 @@ function trayMenu() {
 }
 async function state() {
   const shortcut = shortcuts.status();
-  return { paused, bridgeReady: bridge.ready, warning: warning || shortcut.error, shortcut, settings, stats: await store.call("stats"), boards: await store.call("boards") };
+  const [stats,boards] = await Promise.all([store.call("stats"),store.call("boards")]);
+  return { quickRegistered, paused, bridgeReady: bridge.ready, warning: warning || shortcut.error, shortcut, settings, stats, boards };
 }
 function panelBounds(target, current = false) {
   const display = current ? electron.screen.getDisplayMatching(window.getBounds()) : target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
   const area = display.workArea;
+  if(quick){
+    const width=Math.min(560,area.width),height=Math.min(386,area.height);
+    return {width,height,x:area.x+Math.round((area.width-width)/2),y:area.y+Math.round((area.height-height)*0.33)};
+  }
   if (docked()) {
     const width = Math.min(area.width, Math.max(400, Math.min(480, Math.round(area.width * 0.28))));
     return { x: area.x + area.width - width, y: area.y, width, height: area.height };
@@ -345,7 +375,7 @@ function panelBounds(target, current = false) {
   const height = Math.max(260, Math.min(settings.panelHeight, area.height - 40));
   return { x: area.x + 12, y: area.y + area.height - height - 12, width: Math.max(600, area.width - 24), height };
 }
-async function showPanel() {
+async function showPanel(search = false) {
   if (transferring) return;
   if (testing) testMetrics.lastShowAttempt = { visible: window?.isVisible(), pasting, hiding, showing, recording: shortcuts?.status().recording };
   if (!window || window.isDestroyed() || pasting || shortcuts.status().recording) return;
@@ -353,7 +383,7 @@ async function showPanel() {
     queuedToggle = !queuedToggle;
     return;
   }
-  if (window.isVisible()) {
+  if (window.isVisible() && search===quick) {
     await hidePanel();
     return;
   }
@@ -363,11 +393,18 @@ async function showPanel() {
   showing = true;
   try {
     captureEpoch++;
-    const target = await fastBridge("capture");
-    targetValid = !!target?.valid;
-    window.setBounds(panelBounds(target));
-    window.show();
-    window.focus();
+    const focused = window.isVisible() && window.isFocused();
+    const target = focused ? null : await fastBridge("capture");
+    if (!focused) targetValid = !!target?.valid;
+    returnToDock = search && docked() && window.isVisible();
+    const modeChanged = quick !== search;
+    quick = search;
+    const bounds=panelBounds(target,focused);
+    const prev=window.getBounds?.();
+    if(!prev || Object.keys(bounds).some(k=>bounds[k]!==prev[k])) window.setBounds(bounds);
+    if (modeChanged || quick) notify("mode",quick?"quick":"full");
+    if (window.isVisible()) window.focus();
+    else window.show();
     notify("show", String(id));
     if (testing) {
       testMetrics.panelShowId = id;
@@ -378,19 +415,26 @@ async function showPanel() {
     flushToggle();
   }
 }
+function restoreSidebar(){
+  if (!returnToDock || !quick || quitting || window.isDestroyed()) return;
+  quick=false;
+  returnToDock=false;
+  targetValid=false;
+  window.setBounds(panelBounds(null,true));
+  notify("mode","full");
+  window.showInactive();
+}
 async function hidePanel(restore = true) {
   shortcuts.cancelRecording();
   if (hiding || transferring) return;
   hiding = true;
   try {
-    if (window.isVisible()) {
-      notify("hide");
-      await sleep(140);
-    }
+    if (window.isVisible()) notify("hide");
     if (!window.isDestroyed()) window.hide();
     if (restore && targetValid) await fastBridge("restore");
   } finally {
     hiding = false;
+    restoreSidebar();
     flushToggle();
   }
 }
@@ -463,11 +507,11 @@ async function readCapture(meta, force = false) {
     }
   }
 }
-async function pasteClip(id, plain = false, copyOnly = false) {
+async function pasteClip(id, plain = false, copyOnly = false, custom) {
   if (pasting) return { ok: false, message: "正在粘贴，请稍候" };
   pasting = true;
   try {
-    const clip = await store.call("get", id);
+    const clip = custom === undefined ? await store.call("get", id) : { type:"text", text:custom };
     if (!clip) throw new Error("记录已不存在");
     const data = { "web application/x.paste-local": new Blob(["1"]) };
     if (clip.type === "image") {
@@ -492,6 +536,7 @@ async function pasteClip(id, plain = false, copyOnly = false) {
     if (!window.isVisible() && electron.Notification.isSupported()) new electron.Notification({ title: "Paste", body: message }).show();
     return { ok: false, message };
   } finally {
+    if (!copyOnly && !window.isVisible()) restoreSidebar();
     if (docked() && !copyOnly) targetValid = false;
     pasting = false;
   }
@@ -512,7 +557,7 @@ function validateQuery(value) {
   if (q.boardId !== void 0) string(q.boardId, 100);
   if (q.type && !["text", "link", "image"].includes(q.type)) throw new Error("类型无效");
   for (const key of ["since", "offset", "limit"]) if (q[key] !== void 0 && (!Number.isFinite(q[key]) || q[key] < 0)) throw new Error("查询范围无效");
-  return { search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
+  return { summary:true,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), tag:string(q.tag||"",24), search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
 }
 let settingsWrites = Promise.resolve();
 async function saveSettings(patch) {
@@ -525,6 +570,7 @@ async function applySettings(patch) {
   const next = { ...settings };
   if (!patch || typeof patch !== "object") throw new Error("设置无效");
   if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
+  if (patch.expand !== undefined) next.expand = patch.expand === true;
   if (patch.panelPosition !== undefined) {
     if (!["bottom","right"].includes(patch.panelPosition)) throw new Error("面板位置无效");
     next.panelPosition = patch.panelPosition;
@@ -557,6 +603,7 @@ async function applySettings(patch) {
   if (patch.shortcut !== void 0) await shortcuts.save(next.shortcut, persist);
   else await persist();
   settings = next;
+  if ("expand" in patch || "excludedApps" in patch) updateExpansion();
   if (patch.panelPosition !== undefined) window.setBounds(panelBounds(null, true));
   electron.nativeTheme.themeSource = settings.theme;
   notify("data");
@@ -584,7 +631,7 @@ async function backup(action) {
       if (answer.response !== 0) return null;
     }
     const stats = await store.call(importing ? "importData" : "exportData", file);
-    if (importing) notify("data");
+    if (importing) {updateExpansion();notify("data");}
     return stats;
   } finally { transferring = false; }
 }
@@ -601,6 +648,19 @@ function setupIPC() {
   electron.ipcMain.handle("paste:call", async (event, method, ...args) => {
     if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("请求来源无效");
     switch (method) {
+      case "quick": return showPanel(true);
+      case "output": return pasteClip(null,true,!!args[1],string(args[0],10*1024*1024));
+      case "librarySave": {
+        const key=await store.call("librarySave",args[0]);
+        updateExpansion();notify("data");return key;
+      }
+      case "arrange": await store.call("arrange",...args.slice(0,3).map(v=>string(v,100)));break;
+      case "dragImage": {
+        const clip=await store.call("get",string(args[0],100));
+        if(clip?.type!=="image" || !/^[a-f0-9-]+\.png$/.test(clip.image))throw Error("找不到图片");
+        event.sender.startDrag({file:node_path.join(assetRoot,clip.image),icon:electron.nativeImage.createFromPath(node_path.join(assetRoot,clip.thumb)).resize({width:72})});
+        return;
+      }
       case "prepareTarget": return prepareTarget();
       case "backup": return backup(args[0]);
       case "state":
@@ -616,7 +676,7 @@ function setupIPC() {
         break;
       }
       case "remove":
-        await store.call("remove", ids(args[0]));
+        await store.call("remove", ids(args[0]));updateExpansion();
         break;
       case "boardSave": {
         const b = args[0];
@@ -664,7 +724,7 @@ function setupIPC() {
       }
       case "pause":
         if (typeof args[0] !== "boolean") throw new Error("状态无效");
-        paused = args[0];
+        paused = args[0]; updateExpansion();
         trayMenu();
         notify("status");
         return;
@@ -772,7 +832,7 @@ async function run() {
     if (transferring) return;
     if (docked() && !pasting) { captureEpoch++; pendingTarget = undefined; targetValid = false; }
     if (!testing) shortcuts.cancelRecording();
-    if (!testing && !pasting && !docked()) window.hide();
+    if (!testing && !pasting && !hiding && !docked()) {window.hide();restoreSidebar()}
   });
   window.webContents.on("render-process-gone", () => shortcuts.cancelRecording());
   setupIPC();
@@ -780,7 +840,11 @@ async function run() {
   tray = new electron.Tray(icon.resize({ width: 24, height: 24 }));
   trayMenu();
   tray.on("click", () => void showPanel());
-  if (!testing && !demo) shortcuts.start();
+  if (!testing && !demo) {
+    shortcuts.start();
+    quickRegistered = electron.globalShortcut.register("Control+Alt+Space",()=>void showPanel(true).catch(()=>report("无法打开快捷搜索")));
+    updateExpansion();
+  }
   electron.nativeTheme.on("updated", () => notify("theme"));
   for (const event of ["display-metrics-changed","display-removed"]) electron.screen.on(event, () => {
     if (window.isVisible()) window.setBounds(panelBounds(null, true));
@@ -826,6 +890,7 @@ else {
 }
 electron.app.on("before-quit", () => {
   quitting = true;
+  stopExpansion();
   bridge?.stop();
   shortcuts?.dispose();
   electron.globalShortcut.unregisterAll();

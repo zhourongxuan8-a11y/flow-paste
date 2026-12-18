@@ -52,7 +52,7 @@ function stream(fd) {
   };
 }
 
-module.exports = ({ db, root, insert, settings }) => {
+module.exports = ({ db, root, insert, settings, library }) => {
   const imagePath = name => {
     check(/^[a-f0-9-]+(?:-thumb)?\.png$/.test(name));
     return path.join(root, "images", name);
@@ -73,6 +73,7 @@ module.exports = ({ db, root, insert, settings }) => {
         const pins = db.prepare("SELECT boardId FROM pins WHERE clipId=?");
         for (const row of db.prepare("SELECT * FROM clips ORDER BY copiedAt,id").iterate()) {
           const { sourcePath, image, thumb, bytes, ...clip } = row;
+          if(library)clip.meta = library.exportMeta(row);
           clip.boards = pins.all(row.id).map(p => p.boardId);
           out.put(Buffer.from(JSON.stringify(clip)));
           if (clip.type === "image") {
@@ -138,7 +139,7 @@ module.exports = ({ db, root, insert, settings }) => {
           const id = match?.id || randomUUID();
           if (match) duplicates++;
           else {
-            if (retentionDays && c.copiedAt < cutoff && !c.boards.length) { expired++; continue; }
+            if (retentionDays && c.copiedAt < cutoff && !c.boards.length && (!c.meta || c.meta.kind==='clip')) { expired++; continue; }
             const bytes = images.length ? images[0].length + images[1].length :
               Buffer.byteLength(c.text) + Buffer.byteLength(c.html) + Buffer.byteLength(c.rtf, "base64");
             if ((remaining -= bytes) < 0) throw new Error("空间不足，请先提高存储上限。此次导入已取消");
@@ -154,6 +155,7 @@ module.exports = ({ db, root, insert, settings }) => {
             count++;
           }
           for (const board of c.boards) pins += pin.run(id, map.get(board)).changes;
+          library.restore(c,id,map,!!match);
         }
         input.verify();
         return { count, duplicates, expired, pins, boards:addedBoards };

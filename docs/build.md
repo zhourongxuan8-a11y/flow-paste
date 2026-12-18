@@ -24,3 +24,9 @@ Get-FileHash release/*Setup.exe
 ## 验证
 
 备份测试在临时目录创建两套 SQLite 数据，涵盖图片、富文本、多分组、过期、去重、损坏和容量不足。使用测试账户验证底部与右侧切换、滚动、快捷键、登录启动和跨应用粘贴。解包后逐文件核对 SHA-256，发布时只上传安装器，排除个人数据、备份和构建日志。
+
+修改缩写组件后，在 Windows x64 仓库根目录执行以下命令，再运行打包脚本。
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /optimize+ /out:resources\Expand.exe native\Expand.cs
+```

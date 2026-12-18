@@ -38,3 +38,46 @@
 .docked .collection-head{padding-inline:16px}
 .docked .preview-bottom,.docked .privacy-actions{flex-wrap:wrap}
 .docked .status-message{max-width:94%;white-space:normal}
+.tool-layer{z-index:50;animation:none}
+.tool-dialog{width:min(520px,100%);padding:20px 24px;animation:none}
+.tool-form{display:grid;gap:12px;font-size:13px;min-width:0}
+.tool-form>*{min-width:0}
+.tool-form h2{font-size:19px;margin:0 25px 3px 0;overflow-wrap:anywhere}
+.tool-field{display:grid;gap:5px;font-size:12px;min-width:0;color:var(--body)}
+.tool-field input,.tool-field textarea,.tool-form select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font-size:13px;line-height:1.5;resize:vertical}
+.tool-field :focus{outline:1px solid var(--accent)}
+.tool-hint{color:var(--muted);font-size:11px;line-height:1.5}
+.tool-actions,.tag-list,.field-row,.profile-row{display:flex;align-items:center;gap:8px}
+.tool-actions{position:sticky;bottom:-20px;background:var(--card);padding:10px 0 16px;justify-content:flex-end;margin-bottom:-12px;flex-wrap:wrap;border-top:1px solid var(--line)}
+.tag-list{flex-wrap:wrap}
+.chip,.new-item{padding:7px 11px;border:1px solid var(--line);border-radius:8px;color:var(--body);font-size:12px;overflow-wrap:anywhere}
+.chip.active,.chip:hover,.new-item:hover{color:var(--accent-ink);background:var(--accent-soft);border-color:var(--accent)}
+.new-item{font-size:14px;text-align:left;padding:12px 16px}
+.field-row{align-items:end;margin-bottom:9px}
+.field-row label:first-child{width:27%}
+.field-row label:nth-child(2),.profile-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.profile-row{padding:10px 0;border-bottom:1px solid var(--line)}
+.profile-row small{display:block;color:var(--muted);margin-bottom:5px}
+.tool-preview{white-space:pre-wrap;background:var(--panel);border-radius:8px;padding:14px;line-height:1.6;max-height:200px;overflow:auto;overflow-wrap:anywhere}
+.filter-popover{max-height:calc(100% - 70px);overflow:auto;scrollbar-width:thin}
+.fixed-mark,.inline-use,.tag-summary{font-size:11px;color:var(--accent-ink);white-space:nowrap}
+.tag-summary{display:inline-block;vertical-align:bottom;margin-left:8px;max-width:110px;text-overflow:ellipsis;overflow:hidden}
+.clip-card.drop-card{outline:2px dashed var(--accent);outline-offset:-3px}
+.clip-card{animation:none}
+.collection-head>div{min-width:0;overflow:hidden;white-space:nowrap}
+.collection-head .text-button{white-space:nowrap;flex:none;margin-left:auto;margin-right:16px}
+.docked .collection-head .text-button{margin-right:0}
+.docked .collection-hint{display:none}
+.docked .tool-dialog,.quick-shell .tool-dialog{padding:16px}
+.quick-view{display:flex;flex-direction:column;height:100%;padding:0 12px}
+.quick-view header{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:12px 6px;color:var(--accent-ink);font-size:24px}
+.quick-view input{flex:1;font-size:16px;background:transparent;border:none;outline:none;color:var(--text)}
+.quick-view footer{font-size:11px;color:var(--muted);padding:10px 12px;border-top:1px solid var(--line)}
+.quick-list{flex:1;overflow:auto;scrollbar-width:thin;padding:6px 0}
+.quick-list button{display:flex;align-items:center;gap:15px;width:100%;padding:11px 12px;border-radius:8px;font-size:13px;text-align:left}
+.quick-list span,.quick-list small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quick-list span{flex:1}
+.quick-list small{max-width:28%;color:var(--muted)}
+.quick-list button.current{background:var(--accent-soft);color:var(--accent-ink)}
+.quick-list button:hover{background:var(--hover)}
+@media(max-width:520px){.toolbar .icon-button{width:28px}.tool-actions button{padding-inline:9px}.docked .search-box{width:auto}}

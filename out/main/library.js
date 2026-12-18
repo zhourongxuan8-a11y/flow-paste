@@ -1,0 +1,127 @@
+"use strict";
+const { randomUUID, createHash } = require("node:crypto");
+
+function classify(type, text) {
+  if (type === "link") return "链接";
+  if (type === "image") return "图片";
+  const s = text.slice(0, 2048).trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return "邮箱";
+  if (/^\+?[\d ()-]{7,24}$/.test(s) && s.replace(/\D/g,"").length >= 7) return "电话";
+  if (/^(?:[a-z]:\\|\\\\|\/(?:home|usr|Users|var|tmp)\/)/i.test(s)) return "路径";
+  if (/^(?:const |let |var |function |class |def |import |SELECT .+ FROM |<\w+[^>]*>|[{\[]\s*["{])/i.test(s)) return "代码";
+  return "文本";
+}
+function validate(m) {
+  if (!m || !["clip","phrase","profile"].includes(m.kind)) throw Error("无效的卡片类型");
+  const tags = [...new Set(m.tags.map(t=>t.trim()).filter(Boolean))];
+  if (tags.length>20 || tags.some(t=>t.length>24 || /[,，\r\n]/.test(t))) throw Error("每张卡片最多 20 个标签，每个不超过 24 字");
+  const trigger = (m.trigger || "").trim().toLowerCase();
+  if (trigger && (m.kind!=="phrase" || !/^;[a-z0-9]{1,24}$/.test(trigger))) throw Error("缩写请用英文分号加字母或数字，例如 ;dz");
+  const fields = m.kind==="profile" ? m.fields.map(f=>({name:f.name.trim(), value:f.value.trim()})) : [];
+  if (m.kind==="profile" && (!fields.length || fields.length>30 || fields.some(f=>!f.name || !f.value || f.name.length>40 || f.value.length>10000))) throw Error("请填写完整的字段名称和内容，最多 30 项");
+  return {kind:m.kind, tags, trigger, fields};
+}
+
+module.exports = function library(db, insert, settings) {
+  db.exec("CREATE TABLE IF NOT EXISTS details(clipId TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, kind TEXT NOT NULL,tags TEXT NOT NULL,triggerKey TEXT NOT NULL,fields TEXT NOT NULL);"+
+    "CREATE UNIQUE INDEX IF NOT EXISTS shortcut_keys ON details(triggerKey) WHERE triggerKey<>'';"+
+    "CREATE INDEX IF NOT EXISTS detail_kind ON details(kind);"+
+    "CREATE TABLE IF NOT EXISTS layout(clipId TEXT,boardId TEXT,top INTEGER DEFAULT 0,rank INTEGER,PRIMARY KEY(clipId,boardId),FOREIGN KEY(clipId,boardId) REFERENCES pins(clipId,boardId) ON DELETE CASCADE)");
+  db.function("category",{deterministic:true},classify);
+  const read = db.prepare("SELECT kind,tags,triggerKey,fields FROM details WHERE clipId=?");
+  const write = db.prepare("INSERT OR REPLACE INTO details VALUES(?,?,?,?,?)");
+  const clash = db.prepare("SELECT clipId FROM details WHERE triggerKey=? AND clipId<>?");
+  const get = db.prepare("SELECT * FROM clips WHERE id=?");
+  const decorate = (c,m=read.get(c.id)) => {
+    return {...c,kind:m?.kind || "clip",tags:m?JSON.parse(m.tags):[],trigger:m?.triggerKey || "",fields:m?JSON.parse(m.fields):[],category:classify(c.type,c.text)};
+  };
+  function set(id,m,importing=false) {
+    const {kind,tags,trigger,fields}=validate(m);
+    let key=trigger;
+    if (trigger && clash.get(trigger,id)) {
+      if (!importing) throw Error("这个缩写已被使用");
+      key="";
+    }
+    write.run(id,kind,JSON.stringify(tags),key,JSON.stringify(fields));
+  }
+  const save = db.transaction(m=>{
+    const meta=validate(m);
+    const id=m.id || randomUUID(), prev=m.id && get.get(id);
+    if (m.id && !prev) throw Error("卡片已删除");
+    if (meta.kind==="clip") {
+      if (!prev || (read.get(id)?.kind || "clip")!=="clip") throw Error("卡片类型不匹配");
+      set(id,meta);
+      return id;
+    }
+    const text=meta.kind==="profile"?meta.fields.map(f=>f.name+"："+f.value).join("\n"):m.text;
+    if (typeof text!=="string" || !text.trim() || text.length>1000000) throw Error("请输入正文，最多 100 万字");
+    if (meta.trigger && (text.length>10000 || /\{\{[^{}]+\}\}/.test(text))) throw Error("缩写适用于一万字以内的固定文本。带变量的模板请从面板使用");
+    const now=Date.now(), title=m.title.trim().slice(0,160)||text.split("\n")[0].slice(0,100);
+    const hash=createHash("sha256").update(JSON.stringify(["text",text,"",""])).digest("hex");
+    if (db.prepare("SELECT 1 FROM clips WHERE hash=? AND id<>?").get(hash,id)) throw Error("内容已存在，请在原卡片上编辑或转为常用语");
+    const bytes=Buffer.byteLength(text);
+    if (db.prepare("SELECT COALESCE(SUM(bytes),0) n FROM clips").get().n+bytes-(prev?.bytes||0)>settings().maxBytes) throw Error("存储空间不足");
+    const source=meta.kind==="phrase"?"常用语":"资料卡";
+    if (prev) {
+      if (prev.type==="image") throw Error("图片不能转为常用语");
+      db.prepare("UPDATE clips SET title=?,text=?,type='text',source=?,hash=?,bytes=?,html='',rtf='' WHERE id=?").run(title,text,source,hash,bytes,id);
+    } else insert.run({id,type:"text",title,text,source,hash,bytes,html:"",rtf:"",image:"",thumb:"",width:0,height:0,sourcePath:"",createdAt:now,copiedAt:now});
+    set(id,meta);
+    if(m.boardId) db.prepare("INSERT OR IGNORE INTO pins VALUES(?,?)").run(id,m.boardId);
+    return id;
+  });
+  const place=db.prepare("INSERT OR REPLACE INTO layout VALUES(?,?,?,?)");
+  const positions=db.prepare("SELECT boardId,top,rank FROM layout WHERE clipId=?");
+  const ordered=db.prepare("SELECT c.id,coalesce(l.top,0) AS fixed FROM pins p JOIN clips c ON p.clipId=c.id LEFT JOIN layout l ON l.clipId=c.id AND l.boardId=p.boardId WHERE p.boardId=? ORDER BY fixed DESC,l.rank IS NULL,l.rank,c.copiedAt DESC,c.id DESC");
+  const arrange=db.transaction((board,id,before)=>{
+    const rows=ordered.all(board);
+    const index=rows.findIndex(c=>c.id===id);
+    if(index<0) throw Error("卡片已移出收藏");
+    if(before===id) return;
+    const [moved]=rows.splice(index,1);
+    if(before==="toggle"){
+      moved.fixed=1-moved.fixed;
+      let at=moved.fixed?0:rows.findIndex(c=>!c.fixed);
+      rows.splice(at<0?rows.length:at,0,moved);
+    }else{
+      const to=rows.findIndex(c=>c.id===before);
+      if(to<0) throw Error("请拖到本组的其他卡片上");
+      moved.fixed=rows[to].fixed;
+      rows.splice(to+(index<=to?1:0),0,moved);
+    }
+    rows.forEach((c,i)=>place.run(c.id,board,c.fixed,i));
+  });
+  function decoratePage(items){
+    if (!items.length) return items;
+    const marks=items.map(()=>"?").join(",");
+    const meta=new Map(db.prepare("SELECT * FROM details WHERE clipId IN ("+marks+")").all(...items.map(c=>c.id)).map(m=>[m.clipId,m]));
+    return items.map(c=>decorate(c,meta.get(c.id)||null));
+  }
+  return {save,arrange,decorate,decoratePage,
+    triggers:()=>db.prepare("SELECT triggerKey AS key,text FROM details JOIN clips ON clips.id=details.clipId WHERE triggerKey<>''").all(),
+    tags:()=>db.prepare("SELECT DISTINCT j.value AS tag FROM details d,json_each(d.tags) j ORDER BY tag").all().map(r=>r.tag),
+    exportMeta(c){
+      const m=decorate(c);
+      return {kind:m.kind,tags:m.tags,fields:m.fields,trigger:m.trigger,layout:positions.all(c.id)};
+    },
+    restore(c,id,map,existing){
+      const m=c.meta;
+      if(!m) return;
+      validate(m);
+      if(m.trigger && (c.text.length>10000 || /\{\{[^{}]+\}\}/.test(c.text)))throw Error("无效的缩写");
+      if(m.kind==="profile" && m.fields.map(f=>f.name+"："+f.value).join("\n")!==c.text)throw Error("无效的资料卡");
+      if(m.kind==="clip"&&!m.tags.length&&!m.layout.length)return;
+      if (m.kind!=="clip" && c.type!=="text") throw Error("无效的资料");
+      if (!existing) {
+        set(id,m,true);
+      } else {
+        const local=decorate(get.get(id));
+        const merged=[...new Set([...local.tags,...m.tags])].slice(0,20);
+        if(local.kind==="clip" && m.kind!=="clip") set(id,{...m,tags:merged},true);
+        else set(id,{...local,tags:merged},true);
+      }
+      for(const p of m.layout) if(map.has(p.boardId) && c.boards.includes(p.boardId) && Number.isSafeInteger(p.rank))
+        db.prepare("INSERT OR IGNORE INTO layout VALUES(?,?,?,?)").run(id,map.get(p.boardId),p.top===1?1:0,p.rank);
+    }
+  };
+};
