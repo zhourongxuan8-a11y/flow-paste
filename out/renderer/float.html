@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' paste-asset:; style-src 'self' 'unsafe-inline'"
+    />
+    <title>Paste · 悬浮卡片</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #faf7f0;
+        color: #3d3831;
+        font:
+          14px/1.65 "Microsoft YaHei UI",
+          sans-serif;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid #9e87774d;
+      }
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 9px;
+        flex: none;
+      }
+      header {
+        height: 42px;
+        background: #efe9dc;
+        -webkit-app-region: drag;
+      }
+      b {
+        font-size: 13px;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        -webkit-app-region: no-drag;
+        cursor: pointer;
+      }
+      button {
+        background: none;
+        border: none;
+        border-radius: 6px;
+        color: inherit;
+        font: inherit;
+        font-size: 12px;
+        padding: 5px 8px;
+        cursor: pointer;
+        -webkit-app-region: no-drag;
+      }
+      button:hover {
+        background: #b36a4a22;
+      }
+      main {
+        flex: 1;
+        overflow: auto;
+        min-height: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        padding: 12px 16px;
+      }
+      footer {
+        height: 42px;
+        border-top: 1px solid #89766430;
+        justify-content: space-between;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      input {
+        width: 35%;
+        accent-color: #b26141;
+      }
+      #copy {
+        background: #ac583a;
+        color: white;
+      }
+      body.fold main,
+      body.fold footer {
+        display: none;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #2a2724;
+          color: #f4ebdd;
+        }
+        header {
+          background: #39342f;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header title="拖动左侧移位，双击标题折叠">
+      <span>⠿</span><b></b><button id="fold" title="折叠或展开">−</button
+      ><button id="close" title="关闭">✕</button>
+    </header>
+    <main></main>
+    <footer>
+      <input type="range" min="35" max="100" value="100" title="不透明度" /><button id="edit">编辑</button
+      ><button id="copy">复制</button>
+    </footer>
+    <script src="float.js"></script>
+  </body>
+</html>

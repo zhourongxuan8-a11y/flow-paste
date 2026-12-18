@@ -9,6 +9,7 @@
 ```powershell
 $env:NODE_PATH = (Resolve-Path 'work/runtime/resources/app.asar.unpacked/node_modules').Path
 node scripts/test-backup.cjs
+node scripts/test-edge.cjs
 Remove-Item Env:NODE_PATH
 node scripts/repack.cjs work/runtime work/staged
 npm install --prefix work/tools --no-save rcedit@4.0.1 electron-builder@26.0.12
@@ -28,5 +29,7 @@ Get-FileHash release/*Setup.exe
 修改缩写组件后，在 Windows x64 仓库根目录执行以下命令，再运行打包脚本。
 
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /optimize+ /out:resources\Expand.exe native\Expand.cs
+$fw='C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
+$refs=@('Windows.Foundation','Windows.Media','Windows.Globalization','Windows.Graphics','Windows.Storage') | ForEach-Object {"/r:C:\Windows\System32\WinMetadata\$_.winmd"}
+& "$fw\csc.exe" /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 "/r:$fw\System.Runtime.WindowsRuntime.dll" "/r:C:\Windows\Microsoft.NET\assembly\GAC_MSIL\System.Runtime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.dll" $refs /out:resources\Expand.exe native\Expand.cs native\Desktop.cs
 ```

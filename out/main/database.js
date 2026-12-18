@@ -42,8 +42,9 @@ function withPins(row) {
 }
 function imagesGC() {
   const referenced = new Set(db.prepare("SELECT image,thumb FROM clips WHERE image!=''").all().flatMap((c) => [c.image, c.thumb]));
+  extra.protect(referenced);
   for (const file of node_fs.readdirSync(node_path.join(root, "images"))) {
-    if (!referenced.has(file) && Date.now() - node_fs.statSync(node_path.join(root, "images", file)).mtimeMs > 6e4) {
+    if (!referenced.has(file) && Date.now() - (node_fs.statSync(node_path.join(root, "images", file),{throwIfNoEntry:false})?.mtimeMs??Date.now()) > 6e4) {
       try {
         node_fs.unlinkSync(node_path.join(root, "images", file));
       } catch {
@@ -71,8 +72,12 @@ function cleanup(sweepImages = true) {
 }
 const columns = ["id", "type", "title", "text", "html", "rtf", "image", "thumb", "width", "height", "source", "sourcePath", "copiedAt", "createdAt", "hash", "bytes"];
 const insert = db.prepare(`INSERT INTO clips(${columns.join(",")}) VALUES(${columns.map((c) => "@" + c).join(",")})`);
-const library = require("./library.js")(db,insert,settings);
+const extra={};
+const library = require("./library.js")(db,insert,settings,extra);
+Object.assign(extra,require("./extras.js")(db,settings,imagesGC));
 const methods = {
+  note:extra.note, used:extra.used, star:extra.star, undo:extra.undo,
+  ocrNext:extra.ocrNext,ocrText:extra.ocrText,ocrSave:extra.ocrSave,
   librarySave:library.save, arrange:library.arrange, triggers:library.triggers,
   ...require("./backup.js")({ db, root, insert, settings, library }),
   settings,
@@ -98,6 +103,15 @@ const methods = {
       const term = "%" + q.search.trim().replace(/[!%_]/g, "!$&") + "%";
       conditions.push("(text LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!' OR source LIKE ? ESCAPE '!' OR id IN (SELECT clipId FROM details WHERE tags LIKE ? ESCAPE '!' OR triggerKey LIKE ? ESCAPE '!'))");
       args.push(term, term, term, term, term);
+      const match=conditions.pop();
+      const extended=["id IN (SELECT id FROM extras WHERE note LIKE ? ESCAPE '!' OR ocr LIKE ? ESCAPE '!')","id IN (SELECT p.clipId FROM pins p JOIN boards b ON b.id=p.boardId WHERE b.name LIKE ? ESCAPE '!')"];
+      args.push(term,term,term);
+      if(/^[a-z]+$/i.test(q.search.trim())){
+        extra.index(80);
+        extended.push("id IN (SELECT id FROM spellings WHERE terms LIKE ?)","id IN (SELECT p.clipId FROM pins p JOIN boards b ON b.id=p.boardId WHERE spell(b.name) LIKE ?)");
+        args.push(term,term);
+      }
+      conditions.push("("+[match,...extended].join(" OR ")+")");
     }
     if (q.type) {
       conditions.push("type=?");
@@ -118,7 +132,8 @@ const methods = {
     const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
     const total = q.quick ? 0 : db.prepare(`SELECT COUNT(*) AS count FROM clips ${where}`).get(...args).count;
     const join = q.boardId ? "LEFT JOIN layout l ON l.clipId=clips.id AND l.boardId=?" : "";
-    const order = q.boardId ? "coalesce(l.top,0) DESC,l.rank IS NULL,l.rank," : "";
+    const frequent=q.frequent ? "coalesce((SELECT uses FROM extras WHERE extras.id=clips.id),0) DESC," : "";
+    const order = q.boardId ? "coalesce(l.top,0) DESC,"+frequent+"l.rank IS NULL,l.rank," : (db.prepare("SELECT 1 FROM extras WHERE star=1 LIMIT 1").get()?"coalesce((SELECT star FROM extras WHERE extras.id=clips.id),0) DESC,":"")+frequent;
     const fields = !q.summary&&!q.quick?"clips.*":q.quick ? "id,title,type,source" : "id,type,title,text,thumb,image,width,height,source,copiedAt,bytes,html!='' html,rtf!='' rtf";
     const items = db.prepare("SELECT "+fields+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+order+"copiedAt DESC,id DESC LIMIT ? OFFSET ?").all(...(q.boardId?[q.boardId]:[]),...args, Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
     if(q.quick) return {total:items.length,items};
@@ -129,11 +144,11 @@ const methods = {
         rowsById.get(pin.clipId).boardIds.push(pin.boardId);
       }
     }
-    return { total, items:library.decoratePage(items) };
+    return { total, items:extra.enrich(library.decoratePage(items)) };
   },
   get(id) {
     const row=withPins(db.prepare("SELECT * FROM clips WHERE id=?").get(id));
-    return row && library.decorate(row);
+    return row && extra.enrich([library.decorate(row)])[0];
   },
   add(clip) {
     const existing = db.prepare("SELECT id FROM clips WHERE hash=?").get(clip.hash);
@@ -166,12 +181,7 @@ const methods = {
     db.prepare("UPDATE clips SET title=@title,text=@text,html=@html,rtf=@rtf,type=@type,hash=@hash,bytes=@bytes WHERE id=@id").run(clip);
     if (patch.text !== void 0) cleanup(false);
   },
-  remove(ids) {
-    db.transaction(() => {
-      for (const id of ids) db.prepare("DELETE FROM clips WHERE id=?").run(id);
-    })();
-    imagesGC();
-  },
+  remove:extra.remove,
   boards() {
     return db.prepare("SELECT boards.*,COUNT(pins.clipId) AS count FROM boards LEFT JOIN pins ON pins.boardId=boards.id GROUP BY boards.id ORDER BY position,id").all();
   },
@@ -201,6 +211,7 @@ const methods = {
     return { tags:library.tags(), ...db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM clips").get(), sources: db.prepare("SELECT DISTINCT source FROM clips ORDER BY source").all().map((c) => c.source) };
   },
   clearHistory() {
+    extra.discard();
     db.prepare("DELETE FROM clips WHERE NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) AND NOT EXISTS(SELECT 1 FROM details WHERE clipId=clips.id AND kind!='clip')").run();
     imagesGC();
   },
@@ -214,16 +225,22 @@ const methods = {
     return { result: db.pragma("integrity_check", { simple: true }), images: node_fs.readdirSync(node_path.join(root, "images")).length, databaseBytes: node_fs.statSync(node_path.join(root, "history.sqlite")).size };
   },
   close() {
+    extra.discard();clearTimeout(indexTimer);
     db.close();
   }
 };
 cleanup(false);
+let indexTimer;
+function warm(){if(db.open&&extra.index(60)===60)indexTimer=setTimeout(warm,30)}
+indexTimer=setTimeout(warm,600);
 node_worker_threads.parentPort.on("message", ({ id, method, args }) => {
   try {
     if (!Object.prototype.hasOwnProperty.call(methods, method)) throw new Error("未知数据操作");
     node_worker_threads.parentPort.postMessage({ id, ok: true, result: methods[method](...args) });
+    if(["add","librarySave","importData","update","undo"].includes(method)){clearTimeout(indexTimer);indexTimer=setTimeout(warm,300)}
   } catch (e) {
     node_worker_threads.parentPort.postMessage({ id, ok: false, error: e instanceof Error ? e.message : "数据库操作失败" });
   }
 });
 node_worker_threads.parentPort.postMessage({ ready: true });
+

@@ -2,10 +2,11 @@
 const electron = require("electron");
 const call = (method, ...args) => electron.ipcRenderer.invoke("paste:call", method, ...args);
 const api = {
+  desktop:(op,...args)=>call("desktop",op,...args),
   quick:()=>call("quick"),
   librarySave:data=>call("librarySave",data),
   arrange:(board,id,before)=>call("arrange",board,id,before),
-  output:(text,copy=false)=>call("output",text,copy),
+  output:(text,copy=false,used=[],caret=0)=>call("output",text,copy,used,caret),
   dragImage:id=>call("dragImage",id),
   backup: (action) => call("backup", action),
   state: () => call("state"),

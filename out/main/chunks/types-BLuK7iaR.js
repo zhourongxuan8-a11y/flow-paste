@@ -7,6 +7,6 @@ const defaults = {
   excludedApps: [],
   launchAtLogin: false,
   panelPosition: "bottom",
-  panelHeight: 360
+  edgeDelay:300,autoOcr:true,hoverPreview:true,frequent:false,hiddenParts:[],panelHeight: 360
 };
 exports.defaults = defaults;

@@ -1,0 +1,156 @@
+.clean-options {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.clean-options small {
+  color: var(--muted);
+  display: block;
+  margin: 10px 0;
+}
+.clean-options > div:not(.setting-row) {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.clean-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.clean-options input {
+  accent-color: var(--accent);
+}
+.hide-brand :is(.brand, .toolbar-divider),
+.hide-source .source-name,
+.hide-time .card-age,
+.hide-size .card-size,
+.hide-footer .footer,
+.hide-icons
+  :is(
+    .source-icon,
+    .link-cover svg,
+    .tiny-dot,
+    .history-tab svg,
+    .collection-hint .status-dot,
+    .board-dot,
+    .pin-mark
+  ) {
+  display: none;
+}
+.hide-source.hide-time.hide-icons .card-top:not(:has(button, .fixed-mark, .memo-flag)) {
+  display: none;
+}
+.scan-wrap {
+  display: flex;
+  justify-content: center;
+  background: var(--panel);
+  padding: 6px;
+  border-radius: 9px;
+}
+.scan-image {
+  position: relative;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  overflow: hidden;
+}
+.scan-image img {
+  display: block;
+  max-height: min(38vh, 340px);
+  max-width: 100%;
+  pointer-events: none;
+}
+.scan-image i {
+  position: absolute;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 1000px #1116;
+  pointer-events: none;
+}
+.memo-flag {
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--accent-ink);
+}
+.peek {
+  position: absolute;
+  inset: 8px max(20%, 32px);
+  z-index: 16;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow);
+  background: var(--card);
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  padding: 22px;
+  overflow: hidden;
+}
+.docked .peek {
+  inset: 13% 10px;
+}
+.peek strong,
+.peek small {
+  overflow: hidden;
+  max-height: 20%;
+  overflow-wrap: anywhere;
+}
+.peek p {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.peek img {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  object-fit: contain;
+}
+.peek small {
+  color: var(--accent-ink);
+}
+.undo-action {
+  color: inherit;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.dock-pin.active {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.status-message {
+  pointer-events: auto;
+  z-index: 500;
+}
+.context-menu {
+  max-height: min(calc(100% - 35px), 426px);
+}
+.app.hide-footer .footer,
+.app.hide-brand .toolbar .brand {
+  display: none;
+}
+.app.hide-icons .card-shortcut svg {
+  display: none;
+}
+.tool-layer .tool-form {
+  min-width: 0;
+}
+.scan-image {
+  min-width: 0;
+}
+.tool-form .tag-list button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .docked .toolbar {
+    gap: 2px;
+    padding-inline: 7px;
+  }
+  .docked .search-box input {
+    width: 100%;
+  }
+}

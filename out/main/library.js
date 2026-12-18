@@ -22,7 +22,7 @@ function validate(m) {
   return {kind:m.kind, tags, trigger, fields};
 }
 
-module.exports = function library(db, insert, settings) {
+module.exports = function library(db, insert, settings, extra) {
   db.exec("CREATE TABLE IF NOT EXISTS details(clipId TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, kind TEXT NOT NULL,tags TEXT NOT NULL,triggerKey TEXT NOT NULL,fields TEXT NOT NULL);"+
     "CREATE UNIQUE INDEX IF NOT EXISTS shortcut_keys ON details(triggerKey) WHERE triggerKey<>'';"+
     "CREATE INDEX IF NOT EXISTS detail_kind ON details(kind);"+
@@ -55,7 +55,7 @@ module.exports = function library(db, insert, settings) {
     }
     const text=meta.kind==="profile"?meta.fields.map(f=>f.name+"："+f.value).join("\n"):m.text;
     if (typeof text!=="string" || !text.trim() || text.length>1000000) throw Error("请输入正文，最多 100 万字");
-    if (meta.trigger && (text.length>10000 || /\{\{[^{}]+\}\}/.test(text))) throw Error("缩写适用于一万字以内的固定文本。带变量的模板请从面板使用");
+
     const now=Date.now(), title=m.title.trim().slice(0,160)||text.split("\n")[0].slice(0,100);
     const hash=createHash("sha256").update(JSON.stringify(["text",text,"",""])).digest("hex");
     if (db.prepare("SELECT 1 FROM clips WHERE hash=? AND id<>?").get(hash,id)) throw Error("内容已存在，请在原卡片上编辑或转为常用语");
@@ -67,6 +67,10 @@ module.exports = function library(db, insert, settings) {
       db.prepare("UPDATE clips SET title=?,text=?,type='text',source=?,hash=?,bytes=?,html='',rtf='' WHERE id=?").run(title,text,source,hash,bytes,id);
     } else insert.run({id,type:"text",title,text,source,hash,bytes,html:"",rtf:"",image:"",thumb:"",width:0,height:0,sourcePath:"",createdAt:now,copiedAt:now});
     set(id,meta);
+    if(meta.kind==="phrase"){
+      const result=extra.resolve(text,[id]);
+      if(meta.trigger&&(result.length>10000||/\{\{[^{}]+\}\}/.test(result.replace("{{光标}}",""))))throw Error("缩写只支持固定文本、固定引用和一个光标位置");
+    }
     if(m.boardId) db.prepare("INSERT OR IGNORE INTO pins VALUES(?,?)").run(id,m.boardId);
     return id;
   });
@@ -98,17 +102,17 @@ module.exports = function library(db, insert, settings) {
     return items.map(c=>decorate(c,meta.get(c.id)||null));
   }
   return {save,arrange,decorate,decoratePage,
-    triggers:()=>db.prepare("SELECT triggerKey AS key,text FROM details JOIN clips ON clips.id=details.clipId WHERE triggerKey<>''").all(),
+    triggers:()=>db.prepare("SELECT triggerKey AS key,text FROM details JOIN clips ON clips.id=details.clipId WHERE triggerKey<>\x27\x27").all().flatMap(row=>{try{const text=extra.resolve(row.text);return text.length<=10000&&!/\{\{[^{}]+\}\}/.test(text.replace("{{光标}}",""))?[{key:row.key,text}]:[]}catch{return []}}),
     tags:()=>db.prepare("SELECT DISTINCT j.value AS tag FROM details d,json_each(d.tags) j ORDER BY tag").all().map(r=>r.tag),
     exportMeta(c){
       const m=decorate(c);
-      return {kind:m.kind,tags:m.tags,fields:m.fields,trigger:m.trigger,layout:positions.all(c.id)};
+      return {...extra.extra.get(c.id),kind:m.kind,tags:m.tags,fields:m.fields,trigger:m.trigger,layout:positions.all(c.id)};
     },
     restore(c,id,map,existing){
       const m=c.meta;
       if(!m) return;
       validate(m);
-      if(m.trigger && (c.text.length>10000 || /\{\{[^{}]+\}\}/.test(c.text)))throw Error("无效的缩写");
+      if(!existing)extra.meta(id,m);
       if(m.kind==="profile" && m.fields.map(f=>f.name+"："+f.value).join("\n")!==c.text)throw Error("无效的资料卡");
       if(m.kind==="clip"&&!m.tags.length&&!m.layout.length)return;
       if (m.kind!=="clip" && c.type!=="text") throw Error("无效的资料");

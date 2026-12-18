@@ -76,7 +76,12 @@ class Expand {
         if(node.replacement==null)return false;
         var input=new List<Input>();
         for(int i=0;i<node.length;i++)Pair(input,8,0,0);
-        foreach(char c in node.replacement.Replace("\r\n","\n"))Pair(input,0,(ushort)(c=='\n'?'\r':c),4);
+        var parts=node.replacement.Replace("\r\n","\n").Split(new string[]{"{{光标}}"},StringSplitOptions.None);
+        foreach(char c in string.Join("",parts))Pair(input,0,(ushort)(c=='\n'?'\r':c),4);
+        if(parts.Length==2){
+            int back=new System.Globalization.StringInfo(parts[1]).LengthInTextElements;
+            for(int i=0;i<back;i++)Pair(input,37,0,1);
+        }
         return owner==GetForegroundWindow() && SendInput((uint)input.Count,input.ToArray(),40)>0;
     }
     static IntPtr Key(int code,IntPtr m,IntPtr data){
@@ -94,6 +99,17 @@ class Expand {
     }
     static string Decode(string s){return Encoding.UTF8.GetString(Convert.FromBase64String(s));}
     public static int Main(string[] args){
+        if(args[0]=="ocr") return Desktop.Worker(); if(args[0]=="full")return Desktop.Full();
+        if(args[0]=="caret"){
+            var target=GetForegroundWindow();
+            int count=int.Parse(args[1]);
+            if(count<1||count>10000||target==IntPtr.Zero)return 1;
+            var keys=new List<Input>();
+            for(int i=0;i<count;i++)Pair(keys,37,0,1);
+            Thread.Sleep(45);
+            if(target!=GetForegroundWindow()||GetAsyncKeyState(17)<0||GetAsyncKeyState(16)<0||GetAsyncKeyState(18)<0)return 1;
+            return SendInput((uint)keys.Count,keys.ToArray(),40)==keys.Count?0:1;
+        }
         parent=int.Parse(args[0]);
         string line;
         while((line=Console.ReadLine())!=null&&line!="."){
@@ -117,3 +133,4 @@ class Expand {
         return 0;
     }
 }
+

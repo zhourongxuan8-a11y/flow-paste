@@ -279,7 +279,8 @@ let window, tray, store, bridge, settings = { ...types.defaults };
 let paused = testing || demo, warning = "", quitting = false, capturing = Promise.resolve(), resizeTimer;
 let transferring = false, pendingTarget, captureEpoch = 0;
 let returnToDock = false, quick = false, quickRegistered = false, expander, generation = 0;
-const docked = () => !quick && settings.panelPosition === "right";
+let desktop, interacting=false;
+const docked = () => !quick && settings.panelPosition !== "bottom";
 function stopExpansion() {
   generation++;
   const child = expander;
@@ -362,7 +363,7 @@ async function state() {
   return { quickRegistered, paused, bridgeReady: bridge.ready, warning: warning || shortcut.error, shortcut, settings, stats, boards };
 }
 function panelBounds(target, current = false) {
-  const display = current ? electron.screen.getDisplayMatching(window.getBounds()) : target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
+  const display = target?.workArea ? target : current ? electron.screen.getDisplayMatching(window.getBounds()) : target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
   const area = display.workArea;
   if(quick){
     const width=Math.min(560,area.width),height=Math.min(386,area.height);
@@ -403,6 +404,7 @@ async function showPanel(search = false) {
     const prev=window.getBounds?.();
     if(!prev || Object.keys(bounds).some(k=>bounds[k]!==prev[k])) window.setBounds(bounds);
     if (modeChanged || quick) notify("mode",quick?"quick":"full");
+    notify("focus");
     if (window.isVisible()) window.focus();
     else window.show();
     notify("show", String(id));
@@ -498,6 +500,7 @@ async function readCapture(meta, force = false) {
         node_fs.writeFileSync(node_path.join(assetRoot, clip.thumb), thumb);
       }
       await store.call("add", clip);
+      if(clip.image)desktop?.schedule();
       warning = "";
       notify("data");
       return;
@@ -507,12 +510,16 @@ async function readCapture(meta, force = false) {
     }
   }
 }
-async function pasteClip(id, plain = false, copyOnly = false, custom) {
+async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],caret=0) {
   if (pasting) return { ok: false, message: "正在粘贴，请稍候" };
   pasting = true;
   try {
     const clip = custom === undefined ? await store.call("get", id) : { type:"text", text:custom };
     if (!clip) throw new Error("记录已不存在");
+    if(clip.kind==="phrase"){
+      if(clip.templateError)throw Error(clip.templateError);
+      clip.text=(clip.expanded??clip.text).replace("{{光标}}","");
+    }
     const data = { "web application/x.paste-local": new Blob(["1"]) };
     if (clip.type === "image") {
       if (!node_fs.existsSync(node_path.join(assetRoot, clip.image))) throw new Error("图片文件已丢失");
@@ -529,6 +536,9 @@ async function pasteClip(id, plain = false, copyOnly = false, custom) {
     if (!targetValid) throw new Error("内容已复制，请回到目标应用按 Ctrl+V");
     if (docked()) window.blur();
     await bridge.call("paste");
+    if(caret>0 && Number.isSafeInteger(caret) && !testing)node_child_process.execFile(node_path.join(node_path.dirname(bridgePath),"Expand.exe"),["caret",String(caret)],{windowsHide:true,timeout:1600},err=>{if(err)notify("status","目标应用无法定位光标")});
+    const keys=id?[id]:used;
+    if(keys.length)void store.call("used",keys).then(()=>{if(settings.frequent)notify("data")}).catch(()=>{});
     return { ok: true, message: "已发送粘贴" };
   } catch (e) {
     const message = e instanceof Error ? e.message : "请手动 Ctrl+V";
@@ -557,7 +567,7 @@ function validateQuery(value) {
   if (q.boardId !== void 0) string(q.boardId, 100);
   if (q.type && !["text", "link", "image"].includes(q.type)) throw new Error("类型无效");
   for (const key of ["since", "offset", "limit"]) if (q[key] !== void 0 && (!Number.isFinite(q[key]) || q[key] < 0)) throw new Error("查询范围无效");
-  return { summary:true,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), tag:string(q.tag||"",24), search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
+  return { summary:true,frequent:!!settings.frequent,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), tag:string(q.tag||"",24), search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
 }
 let settingsWrites = Promise.resolve();
 async function saveSettings(patch) {
@@ -570,9 +580,12 @@ async function applySettings(patch) {
   const next = { ...settings };
   if (!patch || typeof patch !== "object") throw new Error("设置无效");
   if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
+  for(const k of ["autoOcr","frequent","hoverPreview"])if(k in patch)next[k]=patch[k]===true;
+  if([100,300,500].includes(patch.edgeDelay))next.edgeDelay=patch.edgeDelay;
+  if(Array.isArray(patch.hiddenParts))next.hiddenParts=["brand","source","time","size","footer","icons"].filter(k=>patch.hiddenParts.includes(k));
   if (patch.expand !== undefined) next.expand = patch.expand === true;
   if (patch.panelPosition !== undefined) {
-    if (!["bottom","right"].includes(patch.panelPosition)) throw new Error("面板位置无效");
+    if (!["bottom","right","edge"].includes(patch.panelPosition)) throw new Error("面板位置无效");
     next.panelPosition = patch.panelPosition;
   }
   if (patch.theme !== void 0) {
@@ -605,6 +618,7 @@ async function applySettings(patch) {
   settings = next;
   if ("expand" in patch || "excludedApps" in patch) updateExpansion();
   if (patch.panelPosition !== undefined) window.setBounds(panelBounds(null, true));
+  if ("edgeDelay" in patch || "panelPosition" in patch || "autoOcr" in patch)desktop?.configure();
   electron.nativeTheme.themeSource = settings.theme;
   notify("data");
 }
@@ -631,7 +645,7 @@ async function backup(action) {
       if (answer.response !== 0) return null;
     }
     const stats = await store.call(importing ? "importData" : "exportData", file);
-    if (importing) {updateExpansion();notify("data");}
+    if (importing) {updateExpansion();desktop?.schedule();notify("data");}
     return stats;
   } finally { transferring = false; }
 }
@@ -646,13 +660,31 @@ function prepareTarget() {
 }
 function setupIPC() {
   electron.ipcMain.handle("paste:call", async (event, method, ...args) => {
+    const card=desktop?.cardFor(event.sender);
+    if(card&&event.senderFrame===event.sender.mainFrame&&method==="desktop"){
+      const [op,value]=args;
+      if(op==="copy")return pasteClip(card.id,false,true);
+      if(op==="edit"){if(!window.isVisible()||quick)await showPanel();window.focus();notify("edit",card.id);return}
+      return desktop.cardAction(card,op,value);
+    }
     if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("请求来源无效");
     switch (method) {
+      case "desktop":{
+        const [op,key,value]=args;
+        if(op==="interacting"){interacting=!!key;return}
+        if(op==="undo"){const count=await store.call("undo");updateExpansion();desktop.schedule();notify("data");return count}
+        const id=string(key,100);
+        if(op==="float")return desktop.float(id);
+        if(op==="ocr")return desktop.ocr(id,value);
+        if(op==="note"){await store.call("note",id,string(value,4000));notify("data");return}
+        if(op==="star"){const star=await store.call("star",id);notify("data");return star}
+        throw Error("未知操作");
+      }
       case "quick": return showPanel(true);
-      case "output": return pasteClip(null,true,!!args[1],string(args[0],10*1024*1024));
+      case "output": return pasteClip(null,true,!!args[1],string(args[0],10*1024*1024),ids(args[2]||[]),args[3]);
       case "librarySave": {
         const key=await store.call("librarySave",args[0]);
-        updateExpansion();notify("data");return key;
+        updateExpansion();desktop.syncCards();notify("data");return key;
       }
       case "arrange": await store.call("arrange",...args.slice(0,3).map(v=>string(v,100)));break;
       case "dragImage": {
@@ -758,6 +790,7 @@ function setupIPC() {
       default:
         throw new Error("不支持的操作");
     }
+    if(["remove","update","clearHistory"].includes(method))desktop.syncCards();
     notify("data");
   });
 }
@@ -835,6 +868,14 @@ async function run() {
     if (!testing && !pasting && !hiding && !docked()) {window.hide();restoreSidebar()}
   });
   window.webContents.on("render-process-gone", () => shortcuts.cancelRecording());
+  desktop=require("./desktop.js")({electron,store,window,assetRoot,helper:node_path.join(node_path.dirname(bridgePath),"Expand.exe"),
+    settings:()=>settings,blocked:()=>interacting&&window.isVisible()||transferring||showing||hiding||pasting||shortcuts.status().recording||quick&&window.isVisible(),
+    showEdge:display=>{
+      if(quick){quick=false;notify("mode","full")}
+      targetValid=false;
+      window.setBounds(panelBounds(display));
+      window.showInactive();prepareTarget();notify("slide");
+    },notify,testing:testing||demo});
   setupIPC();
   const icon = electron.nativeImage.createFromPath(iconPath);
   tray = new electron.Tray(icon.resize({ width: 24, height: 24 }));
@@ -855,6 +896,7 @@ async function run() {
     void store.call("cleanup").then(() => notify("data")).catch(() => report("历史清理失败，请检查存储空间"));
   }, 36e5).unref();
   panelReady = true;
+  desktop.configure();
   if (testing) await runSelfTest();
   else if (demo || manualLaunchPending || !process.argv.includes("--startup")) await showPanel();
 }
@@ -891,6 +933,7 @@ else {
 electron.app.on("before-quit", () => {
   quitting = true;
   stopExpansion();
+  desktop?.stop();
   bridge?.stop();
   shortcuts?.dispose();
   electron.globalShortcut.unregisterAll();
