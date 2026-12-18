@@ -151,6 +151,11 @@ module.exports = ({
       }
     }, delay);
   }
+  let leaving=false;
+  function setLeaving(value){
+    if(leaving===value)return;
+    leaving=value;notify("edgeLeave",value);
+  }
   function edge() {
     if (stopped || window.isDestroyed() || settings().panelPosition !== "edge") return;
     const pos = electron.screen.getCursorScreenPoint(),
@@ -163,6 +168,7 @@ module.exports = ({
       held = false;
     }
     if (blocked()) {
+      setLeaving(false);
       leaveStart = 0;
       return;
     }
@@ -170,16 +176,18 @@ module.exports = ({
       edgeStart = 0;
       const a = window.getBounds();
       if (pos.x >= a.x && pos.x < a.x + a.width && pos.y >= a.y && pos.y < a.y + a.height) {
+        setLeaving(false);
         inside = true;
         leaveStart = 0;
       } else if (inside) {
         if (!leaveStart) leaveStart = now;
+        if(now-leaveStart>=220)setLeaving(true);
         if (now - leaveStart > 320) {
           inside = false;
           held = true;
           leaveStart = 0;
           notify("hide");
-          window.hide();
+          window.hide();setLeaving(false);
         }
       }
     } else if (atEdge && !held && !checking) {
@@ -208,6 +216,7 @@ module.exports = ({
     }
   }
   function configure() {
+    setLeaving(false);
     clearInterval(poll);
     skipped.clear();
     errors = 0;

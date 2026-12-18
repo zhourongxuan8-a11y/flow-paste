@@ -369,8 +369,8 @@ ${String(e)}`);
     await test("重复唤起动效、筛选与卡片键盘选择", async () => {
       c.notify("hide");
       await wait(160);
-      assert.equal(await js("getComputedStyle(document.querySelector('.app')).opacity"), "0");
-      c.notify("show");
+      assert.equal(await js("document.querySelector('.app').getAnimations().length"), 0);
+      c.notify("show","0");
       await wait(380);
       assert.equal(await js("getComputedStyle(document.querySelector('.app')).opacity"), "1");
       await js("document.querySelector('[aria-label=筛选]').click()");

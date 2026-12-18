@@ -2,7 +2,7 @@
 
 Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.5.1 · Windows x64](https://github.com/zhourongxuan8-a11y/paste-local/releases/download/v1.5.1/Paste-Local-1.5.1-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/paste-local/releases/tag/v1.5.1) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.6.0 · Windows x64](https://github.com/zhourongxuan8-a11y/paste-local/releases/download/v1.6.0/Paste-Local-1.6.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/paste-local/releases/tag/v1.6.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
 
@@ -11,6 +11,14 @@ Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历
 1. 安装后按 `Ctrl + Alt + V` 打开面板，按 `Ctrl + N` 新建常用语。
 2. 标题填「确认收件」，正文填「你好，{{称呼}}，资料已于 {{日期}} 收到。」并保存。
 3. 回到聊天输入框，按 `Ctrl + Alt + Space`，搜索「确认收件」并按回车。填写称呼，核对预览后点「粘贴」。
+
+## 1.6.0 交互与动效
+
+- 浏览历史时添加备注保留阅读位置。用方向键连续移动，键盘焦点会跟随选中卡片。回到侧栏后继续浏览。
+- 面板根据所在屏幕边缘出现。筛选、菜单、设置、预览和提示采用统一的过渡节奏，快速反向操作可以中断动画。
+- 按 Esc、切回其他应用或粘贴时立即交还窗口控制。系统启用减少动态效果后，保留必要的状态反馈。
+- 搜索更新更快。新增图片的缩略图同时限制宽高，原图保持原有尺寸。
+- [实际操作短片](https://github.com/zhourongxuan8-a11y/paste-local/releases/download/v1.6.0/PASTE-1.6.0-demo.mp4) · [动效设计、开源研究与性能对照](docs/motion.md)
 
 ## 1.5.1 悬停预览
 

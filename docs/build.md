@@ -10,6 +10,7 @@
 $env:NODE_PATH = (Resolve-Path 'work/runtime/resources/app.asar.unpacked/node_modules').Path
 node scripts/test-backup.cjs
 node scripts/test-edge.cjs
+node scripts/test-motion.mjs
 Remove-Item Env:NODE_PATH
 node scripts/repack.cjs work/runtime work/staged
 npm install --prefix work/tools --no-save rcedit@4.0.1 electron-builder@26.0.12

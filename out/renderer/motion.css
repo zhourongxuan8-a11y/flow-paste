@@ -1,0 +1,228 @@
+/* Motion tokens are installed by motion.js. Native CSS transitions reverse
+   from the interpolated value even if an overlay reopens mid-dismissal. */
+:root {
+  --ease: var(--m-ease);
+  --m-pop: 0.985;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app,
+  .toolbar,
+  .boards,
+  .settings-layout,
+  .settings-content,
+  .quick-shell {
+    transition:
+      background-color var(--m-page) var(--ease),
+      color var(--m-fast);
+  }
+  .app button {
+    transition:
+      background-color var(--m-fast),
+      color var(--m-fast),
+      box-shadow var(--m-fast),
+      transform var(--m-fast) var(--ease);
+  }
+  .app button:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: var(--m-press);
+  }
+  .app .clip-card {
+    transition:
+      border-color var(--m-fast),
+      background-color var(--m-page),
+      box-shadow var(--m-fast),
+      transform var(--m-enter) var(--ease);
+  }
+  .clip-card:hover {
+    transform: translateY(-2px);
+  }
+  .clip-card:active {
+    transform: scale(0.99);
+    transition-duration: var(--m-press);
+  }
+  .clip-card.dragging {
+    transform: scale(0.975) rotate(-0.6deg);
+  }
+  .clip-card .card-shortcut {
+    transition: transform var(--m-enter) var(--ease);
+  }
+  .selected .card-shortcut {
+    margin-right: 0;
+    transform: translateX(-17px);
+  }
+  .app .image-card img {
+    transition: transform var(--m-page) var(--ease);
+  }
+  .image-card:hover .card-content > img {
+    transform: scale(1.012);
+  }
+  .popover,
+  .modal-backdrop,
+  .modal,
+  .status-message,
+  .peek,
+  .quick-view,
+  .empty-state,
+  .settings-content {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+    transition:
+      opacity var(--m-fast) ease-out,
+      scale var(--m-enter) var(--ease),
+      translate var(--m-enter) var(--ease);
+  }
+  .modal-backdrop {
+    backdrop-filter: none;
+  }
+  .modal {
+    transform-origin: 50% 45%;
+  }
+  .popover {
+    transform-origin: top right;
+  }
+  .context-menu {
+    transform-origin: var(--origin, top left);
+  }
+  .popover.exiting,
+  .modal-backdrop.exiting,
+  .status-message.exiting,
+  .modal-backdrop.exiting .modal {
+    opacity: 0;
+    pointer-events: none;
+    transition-duration: var(--m-exit);
+    transition-timing-function: var(--m-leave);
+  }
+  .modal-backdrop.exiting .modal,
+  .status-message.exiting {
+    translate: 0 5px;
+    scale: var(--m-pop);
+  }
+  .popover.exiting {
+    translate: 0 -3px;
+    scale: var(--m-pop);
+  }
+  .board-tab.pin-feedback {
+    animation: pin-arrive 300ms var(--ease);
+  }
+  .pin-mark,
+  .selection-check {
+    animation: check-in var(--m-enter) var(--ease);
+  }
+  .quick-list button.current {
+    transition-duration: var(--m-press);
+  }
+  .app .toggle i {
+    transition: transform var(--m-enter) var(--ease);
+  }
+  .app .storage-bar i {
+    transition: width var(--m-page) var(--ease);
+  }
+  .app .loading-dot {
+    animation: pulse 850ms ease-in-out infinite alternate;
+  }
+  @starting-style {
+    .modal-backdrop,
+    .modal,
+    .popover,
+    .status-message,
+    .peek,
+    .empty-state,
+    .settings-content,
+    .quick-view {
+      opacity: 0;
+    }
+    .modal {
+      translate: 0 8px;
+      scale: var(--m-pop);
+    }
+    .popover {
+      translate: 0 -4px;
+      scale: 0.98;
+    }
+    .status-message,
+    .peek,
+    .empty-state,
+    .quick-view {
+      translate: 0 5px;
+    }
+    .settings-content {
+      translate: 6px 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app button:active:not(:disabled),
+  .app .clip-card:active,
+  .app .image-card:hover img,
+  .app .icon-button:hover svg {
+    transform: none;
+  }
+  .exiting {
+    visibility: hidden;
+  }
+}
+@media (forced-colors: active) {
+  .clip-card.selected,
+  .board-tab.active,
+  .quick-list .current {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app.docked {
+    transition:
+      translate var(--m-fast) var(--m-ease),
+      opacity var(--m-fast) ease-out,
+      background-color var(--m-page) var(--m-ease);
+  }
+  .app.docked.edge-leave {
+    translate: 10px 0;
+    opacity: 0.76;
+    transition-duration: var(--m-press);
+  }
+  .board-tab.active:after {
+    content: "";
+    position: absolute;
+    inset: auto 23% 0;
+    height: 2px;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: scale var(--m-enter) var(--m-ease);
+  }
+  @starting-style {
+    .board-tab.active:after {
+      scale: 0 1;
+    }
+  }
+  .quick-list button.current {
+    box-shadow: inset 2px 0 var(--accent);
+  }
+  .clip-card:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .clip-card.selected:focus-visible {
+    box-shadow: 0 4px 12px #392c1d0a;
+  }
+  .app .context-menu {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  .clip-card img {
+    animation: photo var(--m-fast) ease-out;
+  }
+  @keyframes photo {
+    from {
+      opacity: 0.72;
+    }
+  }
+}
+.status-message.error-message {
+  z-index: 510;
+}
+.quick-list[aria-busy="true"] {
+  pointer-events: none;
+}

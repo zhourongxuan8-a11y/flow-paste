@@ -307,7 +307,7 @@ async function refreshExpansion() {
 function updateExpansion(){ void refreshExpansion().catch(()=>report("无法更新缩写")); }
 let targetValid = false, pasting = false, hiding = false;
 let shortcuts, showing = false;
-let queuedToggle = false, panelRequest = 0, panelStarted = 0;
+let queuedMode=false, queuedToggle = false, panelRequest = 0, panelStarted = 0;
 const root = electron.app.getPath("userData");
 const assetRoot = node_path.join(root, "images");
 const bridgePath = electron.app.isPackaged ? node_path.join(process.resourcesPath, "PasteBridge.exe") : node_path.join(__dirname, "../../resources/PasteBridge.exe");
@@ -333,7 +333,7 @@ async function fastBridge(command, fields, budget = 80) {
 function flushToggle() {
   if (queuedToggle && !hiding && !showing) {
     queuedToggle = false;
-    void showPanel();
+    void showPanel(queuedMode);
   }
 }
 function trayMenu() {
@@ -381,7 +381,7 @@ async function showPanel(search = false) {
   if (testing) testMetrics.lastShowAttempt = { visible: window?.isVisible(), pasting, hiding, showing, recording: shortcuts?.status().recording };
   if (!window || window.isDestroyed() || pasting || shortcuts.status().recording) return;
   if (hiding || showing) {
-    queuedToggle = !queuedToggle;
+    queuedToggle = !queuedToggle || queuedMode!==search; queuedMode=search;
     return;
   }
   if (window.isVisible() && search===quick) {
@@ -408,6 +408,7 @@ async function showPanel(search = false) {
     if (window.isVisible()) window.focus();
     else window.show();
     notify("show", String(id));
+    window.webContents.invalidate?.();
     if (testing) {
       testMetrics.panelShowId = id;
       testMetrics.panelShowMs = performance.now() - start;
@@ -492,12 +493,14 @@ async function readCapture(meta, force = false) {
         const size = image.getSize();
         clip.width = size.width;
         clip.height = size.height;
-        const png = image.toPNG(), thumb = image.resize({ width: Math.min(640, size.width) }).toPNG();
+        const png = image.toPNG();
+        const ratio=Math.min(1, 640/size.width, 768/size.height);
+        const thumb=ratio===1?png:image.resize({width:Math.max(1,Math.round(size.width*ratio)),height:Math.max(1,Math.round(size.height*ratio))}).toPNG();
         clip.image = `${id}.png`;
         clip.thumb = `${id}-thumb.png`;
         clip.bytes = png.length + thumb.length;
-        node_fs.writeFileSync(node_path.join(assetRoot, clip.image), png);
-        node_fs.writeFileSync(node_path.join(assetRoot, clip.thumb), thumb);
+        await node_fs.promises.writeFile(node_path.join(assetRoot, clip.image), png);
+        await node_fs.promises.writeFile(node_path.join(assetRoot, clip.thumb), thumb);
       }
       await store.call("add", clip);
       if(clip.image)desktop?.schedule();
@@ -523,7 +526,7 @@ async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],car
     const data = { "web application/x.paste-local": new Blob(["1"]) };
     if (clip.type === "image") {
       if (!node_fs.existsSync(node_path.join(assetRoot, clip.image))) throw new Error("图片文件已丢失");
-      data["image/png"] = new Blob([new Uint8Array(node_fs.readFileSync(node_path.join(assetRoot, clip.image)))], { type: "image/png" });
+      data["image/png"] = new Blob([await node_fs.promises.readFile(node_path.join(assetRoot, clip.image))], { type: "image/png" });
     } else {
       data["text/plain"] = new Blob([clip.text], { type: "text/plain" });
       if (!plain && clip.html) data["text/html"] = new Blob([clip.html], { type: "text/html" });
@@ -620,7 +623,7 @@ async function applySettings(patch) {
   if (patch.panelPosition !== undefined) window.setBounds(panelBounds(null, true));
   if ("edgeDelay" in patch || "panelPosition" in patch || "autoOcr" in patch)desktop?.configure();
   electron.nativeTheme.themeSource = settings.theme;
-  notify("data");
+  notify(["frequent","retentionDays","maxBytes"].some(k=>k in patch)?"data":"prefs");
 }
 async function backup(action) {
   if (transferring) throw new Error("正在处理备份");
@@ -676,7 +679,7 @@ function setupIPC() {
         const id=string(key,100);
         if(op==="float")return desktop.float(id);
         if(op==="ocr")return desktop.ocr(id,value);
-        if(op==="note"){await store.call("note",id,string(value,4000));notify("data");return}
+        if(op==="note"){const note=string(value,4000);await store.call("note",id,note);notify("memo",{id,note});return}
         if(op==="star"){const star=await store.call("star",id);notify("data");return star}
         throw Error("未知操作");
       }
@@ -746,7 +749,7 @@ function setupIPC() {
         if (!Number.isSafeInteger(args[0]) || !["frame", "settled"].includes(args[1])) throw new Error("绘制状态无效");
         if (testing && args[0] === panelRequest && window.isVisible()) {
           const elapsed = performance.now() - panelStarted;
-          if (args[1] === "frame") testMetrics.panelFirstFrameMs = elapsed;
+          if (args[1] === "frame") {testMetrics.panelFirstFrameMs = elapsed;testMetrics.panelFrameId=args[0]}
           else {
             testMetrics.panelSettledMs = elapsed;
             testMetrics.panelSettledId = args[0];
@@ -893,7 +896,7 @@ async function run() {
   if (process.env.ELECTRON_RENDERER_URL && !electron.app.isPackaged) await window.loadURL(process.env.ELECTRON_RENDERER_URL);
   else await window.loadFile(node_path.join(__dirname, "../renderer/index.html"));
   setInterval(() => {
-    void store.call("cleanup").then(() => notify("data")).catch(() => report("历史清理失败，请检查存储空间"));
+    void store.call("cleanup").then(removed => {if(removed)notify("data")}).catch(() => report("历史清理失败，请检查存储空间"));
   }, 36e5).unref();
   panelReady = true;
   desktop.configure();
