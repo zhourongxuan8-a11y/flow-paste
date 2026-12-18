@@ -149,7 +149,7 @@ function Vy() {
             rl.flushSync(() => setQuickMode(quick));
           }
           if (
-            (S.kind === "data" && (Vl(), xl()),
+            (S.kind === "data" && (clearPeek(), Vl(), xl()),
             S.kind === "status" && (Vl(), S.message ? zl(S.message) : gt("")),
             S.kind === "settings" && pt("settings"),
             S.kind === "hide" && (kt(""), clearPeek(), Ut(null), L(null), Jt(false)),
@@ -274,6 +274,7 @@ function Vy() {
         return;
       }
       if (quickMode) return;
+      clearPeek();
       if (!it && _.ctrlKey && !_.altKey) {
         const key = _.key.toLowerCase();
         if (key === "z" && !rt && (!Y || _.target !== H.current || V === "记录已删除")) {
@@ -472,20 +473,12 @@ function Vy() {
     if (quickMode) document.querySelector(".quick-view input")?.focus();
   };
   const realBoard = F && F !== library ? F : "";
-  const [peek, setPeek] = O.useState(null),
-    hoverTimer = O.useRef();
-  function clearPeek() {
-    clearTimeout(hoverTimer.current);
-    setPeek(null);
-  }
+  const preview = More.usePreview(m?.settings.hoverPreview, side);
+  const { peek, clearPeek } = preview;
   O.useEffect(() => {
     clearPeek();
     Yt.desktop("interacting", !!(tool || it || rt || Xt || j));
   }, [tool, it, rt, Xt, j]);
-  O.useEffect(() => {
-    document.addEventListener("scroll", clearPeek, true);
-    return () => document.removeEventListener("scroll", clearPeek, true);
-  }, []);
   async function togglePin(clip) {
     try {
       const pin = realBoard
@@ -614,7 +607,7 @@ function Vy() {
     },
     children: [
       overlay,
-      peek && !tool && !it && !Xt && !rt && f.jsx(More.Pop, { clip: peek }),
+      peek && !tool && !it && !Xt && !rt && f.jsx(More.Pop, { preview }, peek.clip.id),
       f.jsx("div", {
         className: "resize-handle",
         onPointerDown: rc,
@@ -946,11 +939,8 @@ function Vy() {
                       onClick: (Lt) => Hu(Lt, S, J),
                       onDoubleClick: () => choose(S),
                       onPointerDown: clearPeek,
-                      onMouseLeave: clearPeek,
-                      onMouseEnter: () => {
-                        clearPeek();
-                        if (m?.settings.hoverPreview) hoverTimer.current = setTimeout(() => setPeek(S), 500);
-                      },
+                      onMouseLeave: preview.leave,
+                      onMouseEnter: e => preview.enter(e, S),
                       onContextMenu: (Lt) => {
                         Lt.preventDefault(),
                           Rt || (Ct([S.id]), vl(J)),
@@ -1744,7 +1734,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Paste Local 1.5.0", f.jsx("br", {}), "纸与墨 · Windows"],
+            children: ["Paste Local 1.5.1", f.jsx("br", {}), "纸与墨 · Windows"],
           }),
         ],
       }),

@@ -72,46 +72,33 @@
   color: var(--accent-ink);
 }
 .peek {
-  position: absolute;
-  inset: 8px max(20%, 32px);
+  position: fixed;
   z-index: 16;
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-shadow: var(--shadow);
+  box-sizing: border-box;
   background: var(--card);
-  border-radius: 15px;
   border: 1px solid var(--line);
-  padding: 22px;
-  overflow: hidden;
-}
-.docked .peek {
-  inset: 13% 10px;
-}
-.peek strong,
-.peek small {
-  overflow: hidden;
-  max-height: 20%;
+  box-shadow: 0 5px 20px #0002;
+  border-radius: 11px;
+  padding: 11px 12px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+  user-select: text;
 }
-.peek p {
-  margin: 0;
-  white-space: pre-wrap;
-  line-height: 1.65;
-  font-size: 16px;
-  overflow-wrap: anywhere;
-  overflow: hidden;
+.peek::-webkit-scrollbar { width: 10px; }
+.peek::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  background: var(--muted);
+  background-clip: padding-box;
+  border-radius: 8px;
 }
-.peek img {
-  width: 100%;
-  min-height: 0;
-  flex: 1;
-  object-fit: contain;
-}
-.peek small {
-  color: var(--accent-ink);
-}
+.peek::-webkit-scrollbar-thumb:hover { background-color: var(--text); }
+.peek strong { display:block; font-size:13px; margin-bottom:5px; }
+.peek p { margin:0; white-space:pre-wrap; }
+.peek img { display:block; max-width:100%; height:auto; margin:auto; }
+.peek small { display:block; margin-top:6px; color:var(--accent-ink); white-space:pre-wrap; }
 .undo-action {
   color: inherit;
   text-decoration: underline;

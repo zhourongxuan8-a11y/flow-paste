@@ -256,16 +256,87 @@ export function features(R, api) {
       error,
     );
   }
-  function Pop({ clip }) {
-    return h(
-      "div",
-      { className: "peek" },
-      h("strong", null, clip.title),
+  function usePreview(enabled, side) {
+    const [peek, setPeek] = use(null);
+    const timer = ref(), dragging = ref(false);
+    const keep = () => clearTimeout(timer.current);
+    function clearPeek() {
+      keep();
+      dragging.current = false;
+      setPeek(null);
+    }
+    function leave() {
+      keep();
+      if (!dragging.current) timer.current = setTimeout(clearPeek, 170);
+    }
+    function enter(e, clip) {
+      keep();
+      if (dragging.current || peek?.clip.id === clip.id) return;
+      setPeek(null);
+      if (!enabled || e.buttons) return;
+      const card = e.currentTarget;
+      timer.current = setTimeout(() => {
+        if (!card.isConnected || !card.matches(":hover")) return;
+        const r = card.getBoundingClientRect();
+        const width = Math.min(310, innerWidth * 0.72);
+        const clamp = (v, max) => Math.max(10, Math.min(v, max - 10));
+        const style = { width };
+        // Place the nearest edge flush against the record so the pointer can cross directly.
+        if (!side && Math.max(r.left, innerWidth - r.right) >= width + 10) {
+          style.left = r.left > innerWidth - r.right ? r.left - width : r.right;
+          style.top = clamp(r.top, innerHeight - 128);
+          style.maxHeight = Math.min(250, innerHeight - style.top - 10);
+        } else {
+          style.left = clamp((r.left + r.right - width) / 2, innerWidth - width);
+          const above = r.top > innerHeight - r.bottom;
+          const space = above ? r.top : innerHeight - r.bottom;
+          const height = Math.min(250, innerHeight * 0.32, Math.max(92, space - 10));
+          style.maxHeight = height;
+          style[above ? "bottom" : "top"] = Math.min(innerHeight - space, innerHeight - height - 10);
+        }
+        setPeek({ clip, style });
+      }, 1200);
+    }
+    effect(() => {
+      function scroll(e) {
+        if (!e.target.closest?.(".peek")) clearPeek();
+      }
+      function release(e) {
+        if (!dragging.current) return;
+        dragging.current = false;
+        if (!document.elementFromPoint(e.clientX,e.clientY)?.closest(".peek")) leave();
+      }
+      document.addEventListener("scroll", scroll, true);
+      window.addEventListener("resize", clearPeek);
+      window.addEventListener("mouseup", release, true);
+      window.addEventListener("blur", clearPeek);
+      return () => {
+        keep();
+        document.removeEventListener("scroll", scroll, true);
+        window.removeEventListener("resize", clearPeek);
+        window.removeEventListener("mouseup", release, true);
+        window.removeEventListener("blur", clearPeek);
+      };
+    }, []);
+    effect(clearPeek, [enabled,side]);
+    return { peek, clearPeek, enter, leave, keep, drag: () => {keep();dragging.current=true} };
+  }
+  function Pop({ preview }) {
+    const { clip, style } = preview.peek;
+    const text = clip.expanded ?? clip.text;
+    return h("aside", {
+        className: "peek", style,
+        onMouseEnter: preview.keep, onMouseLeave: preview.leave,
+        onMouseDown: preview.drag, onMouseMove: e => { if (!e.buttons) preview.keep() },
+        onWheel: e => e.stopPropagation(),
+        "aria-label":"悬停预览"
+      },
+      clip.title && clip.title !== text && clip.title !== "图片" && h("strong",null,clip.title),
       clip.type === "image"
-        ? h("img", { src: api.imageUrl(clip.image) })
-        : h("p", null, (clip.expanded || clip.text).slice(0, 4000)),
-      clip.note && h("small", null, clip.note),
+        ? h("img", { src: api.imageUrl(clip.image), draggable:false, alt:"图片预览" })
+        : h("p",null,text),
+      clip.note && h("small",null,clip.note)
     );
   }
-  return { Look, General, Scan, Note, Favorite, Pop };
+  return { Look, General, Scan, Note, Favorite, Pop, usePreview };
 }

@@ -2,7 +2,7 @@
 
 Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.5.0 · Windows x64](https://github.com/zhourongxuan8-a11y/paste-local/releases/download/v1.5.0/Paste-Local-1.5.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/paste-local/releases/tag/v1.5.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.5.1 · Windows x64](https://github.com/zhourongxuan8-a11y/paste-local/releases/download/v1.5.1/Paste-Local-1.5.1-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/paste-local/releases/tag/v1.5.1) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
 
@@ -11,6 +11,10 @@ Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历
 1. 安装后按 `Ctrl + Alt + V` 打开面板，按 `Ctrl + N` 新建常用语。
 2. 标题填「确认收件」，正文填「你好，{{称呼}}，资料已于 {{日期}} 收到。」并保存。
 3. 回到聊天输入框，按 `Ctrl + Alt + Space`，搜索「确认收件」并按回车。填写称呼，核对预览后点「粘贴」。
+
+## 1.5.1 悬停预览
+
+在记录上停留 1.2 秒，即可在旁边查看小卡片。短文字按内容显示，长文和长图可以把鼠标移入预览，用滚轮或拖动右侧滚动条查看。移出后自动关闭。可在「设置 → 外观」关闭悬停预览。
 
 ## 1.5.0 新功能
 
