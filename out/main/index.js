@@ -57,7 +57,7 @@ class Store {
     if(this.failure) throw this.failure;
     return new Promise((resolve, reject) => {
       const id = ++this.counter;
-      const timer = setTimeout(() => {
+      const timer = transferring ? undefined : setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("数据操作超时"));
       }, 2e4);
@@ -277,6 +277,8 @@ if (testing || demo || explicitRoot) electron.app.setPath("userData", explicitRo
 let manualLaunchPending = false, panelReady = false;
 let window, tray, store, bridge, settings = { ...types.defaults };
 let paused = testing || demo, warning = "", quitting = false, capturing = Promise.resolve(), resizeTimer;
+let transferring = false, pendingTarget, captureEpoch = 0;
+const docked = () => settings.panelPosition === "right";
 let targetValid = false, pasting = false, hiding = false;
 let shortcuts, showing = false;
 let queuedToggle = false, panelRequest = 0, panelStarted = 0;
@@ -318,7 +320,8 @@ function trayMenu() {
     } },
     { type: "separator" },
     { label: "设置…", click: async () => {
-      await showPanel();
+      if (window.isVisible()) window.focus();
+      else await showPanel();
       notify("settings");
     } },
     { label: "退出 Paste", click: () => {
@@ -332,13 +335,18 @@ async function state() {
   const shortcut = shortcuts.status();
   return { paused, bridgeReady: bridge.ready, warning: warning || shortcut.error, shortcut, settings, stats: await store.call("stats"), boards: await store.call("boards") };
 }
-function panelBounds(target) {
-  const display = target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
+function panelBounds(target, current = false) {
+  const display = current ? electron.screen.getDisplayMatching(window.getBounds()) : target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
   const area = display.workArea;
+  if (docked()) {
+    const width = Math.min(area.width, Math.max(400, Math.min(480, Math.round(area.width * 0.28))));
+    return { x: area.x + area.width - width, y: area.y, width, height: area.height };
+  }
   const height = Math.max(260, Math.min(settings.panelHeight, area.height - 40));
   return { x: area.x + 12, y: area.y + area.height - height - 12, width: Math.max(600, area.width - 24), height };
 }
 async function showPanel() {
+  if (transferring) return;
   if (testing) testMetrics.lastShowAttempt = { visible: window?.isVisible(), pasting, hiding, showing, recording: shortcuts?.status().recording };
   if (!window || window.isDestroyed() || pasting || shortcuts.status().recording) return;
   if (hiding || showing) {
@@ -354,6 +362,7 @@ async function showPanel() {
   const id = ++panelRequest;
   showing = true;
   try {
+    captureEpoch++;
     const target = await fastBridge("capture");
     targetValid = !!target?.valid;
     window.setBounds(panelBounds(target));
@@ -371,7 +380,7 @@ async function showPanel() {
 }
 async function hidePanel(restore = true) {
   shortcuts.cancelRecording();
-  if (hiding) return;
+  if (hiding || transferring) return;
   hiding = true;
   try {
     if (window.isVisible()) {
@@ -379,7 +388,7 @@ async function hidePanel(restore = true) {
       await sleep(140);
     }
     if (!window.isDestroyed()) window.hide();
-    if (restore) await fastBridge("restore");
+    if (restore && targetValid) await fastBridge("restore");
   } finally {
     hiding = false;
     flushToggle();
@@ -471,8 +480,10 @@ async function pasteClip(id, plain = false, copyOnly = false) {
     }
     await electron.clipboard.write([new electron.ClipboardItem(data)]);
     if (copyOnly) return { ok: true, message: "已复制到剪贴板" };
-    window.hide();
+    if (pendingTarget) await pendingTarget;
+    if (!docked()) window.hide();
     if (!targetValid) throw new Error("内容已复制，请回到目标应用按 Ctrl+V");
+    if (docked()) window.blur();
     await bridge.call("paste");
     return { ok: true, message: "已发送粘贴" };
   } catch (e) {
@@ -481,6 +492,7 @@ async function pasteClip(id, plain = false, copyOnly = false) {
     if (!window.isVisible() && electron.Notification.isSupported()) new electron.Notification({ title: "Paste", body: message }).show();
     return { ok: false, message };
   } finally {
+    if (docked() && !copyOnly) targetValid = false;
     pasting = false;
   }
 }
@@ -513,6 +525,10 @@ async function applySettings(patch) {
   const next = { ...settings };
   if (!patch || typeof patch !== "object") throw new Error("设置无效");
   if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
+  if (patch.panelPosition !== undefined) {
+    if (!["bottom","right"].includes(patch.panelPosition)) throw new Error("面板位置无效");
+    next.panelPosition = patch.panelPosition;
+  }
   if (patch.theme !== void 0) {
     if (!["system", "dark", "light"].includes(patch.theme)) throw new Error("主题无效");
     next.theme = patch.theme;
@@ -534,19 +550,59 @@ async function applySettings(patch) {
     next.launchAtLogin = patch.launchAtLogin;
   }
   const persist = async () => {
-    await store.call("saveSettings", next);
+    const changed = Object.fromEntries(Object.entries(next).filter(([key,value]) => value !== settings[key]));
+    await store.call("saveSettings", changed);
     if (patch.launchAtLogin !== void 0) electron.app.setLoginItemSettings({ openAtLogin: next.launchAtLogin, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: ["--startup"] });
   };
   if (patch.shortcut !== void 0) await shortcuts.save(next.shortcut, persist);
   else await persist();
   settings = next;
+  if (patch.panelPosition !== undefined) window.setBounds(panelBounds(null, true));
   electron.nativeTheme.themeSource = settings.theme;
   notify("data");
+}
+async function backup(action) {
+  if (transferring) throw new Error("正在处理备份");
+  if (!["import","export"].includes(action)) throw new Error("无效操作");
+  transferring = true;
+  try {
+    const filters = [{ name:"Paste Local 备份", extensions:["pastebackup"] }];
+    const importing = action === "import";
+    const dialog = electron.dialog;
+    const result = importing
+      ? await dialog.showOpenDialog(window, { filters, properties:["openFile"], title:"选择可信的 Paste Local 备份" })
+      : await dialog.showSaveDialog(window, { filters, defaultPath:"Paste-" + new Date().toISOString().slice(0,10) + ".pastebackup", title:"导出未加密备份，请妥善保存" });
+    if (result.canceled) return null;
+    const file = importing ? result.filePaths[0] : result.filePath;
+    if (!/\.pastebackup$/i.test(file)) throw new Error("请选择 .pastebackup 文件");
+    if (importing) {
+      const answer = await dialog.showMessageBox(window, {
+        type:"question", buttons:["合并导入","取消"], defaultId:1, cancelId:1,
+        message:"将可信备份合并到本机？",
+        detail:"重复内容保留本机标题，同名分组合并。普通历史按本机保留期限导入。"
+      });
+      if (answer.response !== 0) return null;
+    }
+    const stats = await store.call(importing ? "importData" : "exportData", file);
+    if (importing) notify("data");
+    return stats;
+  } finally { transferring = false; }
+}
+// Capture on entry while the destination still owns keyboard focus.
+function prepareTarget() {
+  if (!docked() || transferring || pasting || window.isFocused() || !window.isVisible()) return;
+  const epoch = ++captureEpoch;
+  targetValid = false;
+  pendingTarget = fastBridge("capture").then(target => {
+    if (epoch === captureEpoch) targetValid = !!target?.valid;
+  }).finally(() => { if (epoch === captureEpoch) pendingTarget = undefined; });
 }
 function setupIPC() {
   electron.ipcMain.handle("paste:call", async (event, method, ...args) => {
     if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("请求来源无效");
     switch (method) {
+      case "prepareTarget": return prepareTarget();
+      case "backup": return backup(args[0]);
       case "state":
         return state();
       case "query":
@@ -618,6 +674,7 @@ function setupIPC() {
       case "hide":
         return hidePanel();
       case "resize": {
+        if (docked()) return;
         const height = Number(args[0]);
         if (!Number.isFinite(height)) throw new Error("高度无效");
         settings.panelHeight = Math.max(260, Math.min(height, 800));
@@ -707,9 +764,15 @@ async function run() {
       window.hide();
     }
   });
+  // WM_MOUSEACTIVATE arrives before a click activates the sidebar.
+  window.hookWindowMessage?.(0x21, () => {
+    if (!pendingTarget && !targetValid) prepareTarget();
+  });
   window.on("blur", () => {
+    if (transferring) return;
+    if (docked() && !pasting) { captureEpoch++; pendingTarget = undefined; targetValid = false; }
     if (!testing) shortcuts.cancelRecording();
-    if (!testing && !pasting) window.hide();
+    if (!testing && !pasting && !docked()) window.hide();
   });
   window.webContents.on("render-process-gone", () => shortcuts.cancelRecording());
   setupIPC();
@@ -719,8 +782,8 @@ async function run() {
   tray.on("click", () => void showPanel());
   if (!testing && !demo) shortcuts.start();
   electron.nativeTheme.on("updated", () => notify("theme"));
-  electron.screen.on("display-metrics-changed", () => {
-    if (window.isVisible()) window.setBounds(panelBounds());
+  for (const event of ["display-metrics-changed","display-removed"]) electron.screen.on(event, () => {
+    if (window.isVisible()) window.setBounds(panelBounds(null, true));
   });
   if (process.env.ELECTRON_RENDERER_URL && !electron.app.isPackaged) await window.loadURL(process.env.ELECTRON_RENDERER_URL);
   else await window.loadFile(node_path.join(__dirname, "../renderer/index.html"));

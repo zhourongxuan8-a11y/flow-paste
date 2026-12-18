@@ -72,12 +72,13 @@ function cleanup(sweepImages = true) {
 const columns = ["id", "type", "title", "text", "html", "rtf", "image", "thumb", "width", "height", "source", "sourcePath", "copiedAt", "createdAt", "hash", "bytes"];
 const insert = db.prepare(`INSERT INTO clips(${columns.join(",")}) VALUES(${columns.map((c) => "@" + c).join(",")})`);
 const methods = {
+  ...require("./backup.js")({ db, root, insert, settings }),
   settings,
   saveSettings(patch) {
     db.transaction(() => {
       for (const [key, value] of Object.entries(patch)) db.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, JSON.stringify(value));
     })();
-    cleanup();
+    if ("retentionDays" in patch || "maxBytes" in patch) cleanup();
     return settings();
   },
   query(q) {

@@ -1,0 +1,12 @@
+node_modules/
+work/
+dist/
+release/
+*.sqlite*
+*.db
+.env*
+*.pastebackup*
+*.bundle
+backup-test-*/
+images/
+*.log

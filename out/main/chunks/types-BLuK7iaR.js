@@ -1,0 +1,12 @@
+"use strict";
+const defaults = {
+  shortcut: "Control+Alt+V",
+  theme: "system",
+  retentionDays: 30,
+  maxBytes: 1024 * 1024 * 1024,
+  excludedApps: [],
+  launchAtLogin: false,
+  panelPosition: "bottom",
+  panelHeight: 360
+};
+exports.defaults = defaults;

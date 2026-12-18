@@ -11,3 +11,30 @@
 .preview-modal .edit-label{font-size:11px;font-weight:600;color:var(--body);margin-bottom:4px}
 .preview-title{border:1px solid var(--line);border-radius:7px;padding:6px 10px;background:var(--card);color:var(--text);font-size:16px;margin-bottom:10px}
 .preview-title:focus-visible,.preview-text:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.backup-box{padding:14px 16px;background:var(--panel);border-radius:10px;margin-bottom:14px;font-size:13px}
+.backup-box p,.backup-box [role=status]{font-size:12px;line-height:1.6;color:var(--body);overflow-wrap:anywhere}
+.backup-box [role=status]:not(:empty){margin-top:9px}
+.backup-box button{margin-right:8px}
+.app.docked{border-radius:14px 0 0 14px}
+.docked :is(.resize-handle,.brand,.toolbar-divider,.settings-logo,.settings-about,.keyboard-hints,.settings-layout aside>button svg){display:none}
+.docked .toolbar{flex-wrap:wrap;height:auto;gap:5px;padding:10px 12px 6px}
+.docked .boards{order:2;flex:0 0 100%;scrollbar-width:thin}
+.docked .search-box{flex:1;min-width:80px;margin:0}
+.docked .cards-scroll{overflow:auto;overflow-x:hidden;margin:0 10px;overscroll-behavior:contain}
+.docked .cards-track{width:100%}
+.docked .filter-popover{right:16px;top:50px}
+.docked .modal-backdrop{padding:8px}
+.docked .modal{max-width:100%;min-width:0}
+.docked .settings-modal{height:min(660px,100%)}
+.docked .settings-layout{flex-direction:column}
+.docked .settings-layout aside{flex-direction:row;width:100%;gap:2px;padding:12px 36px 8px 10px;overflow:auto}
+.docked .settings-layout aside>button{flex:none;padding:9px 8px;font-size:12px;margin:0}
+.docked .settings-content{padding:18px 16px;min-height:0}
+.docked .theme-options{gap:7px}
+.docked .theme-choice>span{font-size:11px;padding:9px 2px;gap:2px}
+.docked .setting-row{gap:6px;flex-wrap:wrap}
+.docked .theme-choice svg,.docked .search-box kbd{display:none}
+.docked .footer{padding:0 14px;justify-content:flex-end}
+.docked .collection-head{padding-inline:16px}
+.docked .preview-bottom,.docked .privacy-actions{flex-wrap:wrap}
+.docked .status-message{max-width:94%;white-space:normal}
