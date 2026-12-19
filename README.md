@@ -2,7 +2,7 @@
 
 Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.6.3 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.6.3/Flow-Paste-1.6.3-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.6.3) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.6.4 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.6.4/Flow-Paste-1.6.4-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.6.4) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
 
@@ -11,6 +11,13 @@ Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历
 1. 安装后按 `Ctrl + Alt + V` 打开面板，按 `Ctrl + N` 新建常用语。
 2. 标题填「确认收件」，正文填「你好，{{称呼}}，资料已于 {{日期}} 收到。」并保存。
 3. 回到聊天输入框，按 `Ctrl + Alt + Space`，搜索「确认收件」并按回车。填写称呼，核对预览后点「粘贴」。
+
+## 1.6.4 新增两款可选主题
+
+在「设置 → 外观」中切换主题，原有选择和默认设置保持不变。
+
+- **暴走信使**用漫画对白框预览选中的记录。
+- **记忆星轨**每组六条记录，点击图标或在星轨上滚动鼠标切换记录。
 
 ## 1.6.3 更名为 Flow Paste
 

@@ -30,6 +30,17 @@ function collect(tree, folder = '') {
 const sqlite = manifest.files.node_modules.files['better-sqlite3'];
 const nativeName = 'win32-x64.node';
 const addon = sqlite.files.prebuilds.files[nativeName];
+// Newer runtimes already contain the packed SQLite JS wrapper.
+const packedWrapper = sqlite.files.lib.files['index.js'].offset !== undefined;
+const wrapperOffsets = new Map();
+if (packedWrapper) {
+  collect({ 'node_modules': manifest.files.node_modules });
+  for (const {relative, entry} of entries) {
+    const start = 8 + archive.readUInt32LE(4) + Number(entry.offset);
+    wrapperOffsets.set(relative, archive.subarray(start, start + entry.size));
+  }
+  entries.length = 0;
+}
 const lib = sqlite.files.lib;
 for (const name of Object.keys(lib.files)) {
   if (/^(linux|darwin|win32)/.test(name)) delete lib.files[name];
@@ -48,14 +59,14 @@ manifest.files.node_modules.files = {'better-sqlite3': sqlite};
 delete sqlite.unpacked;
 delete manifest.files.node_modules.unpacked;
 for(const file of fs.readdirSync(path.join(root,'out/main')).filter(f=>f.endsWith('.js'))) manifest.files.out.files.main.files[file]={offset:'0'};
-for(const file of ['motion.js','motion.css','tools.js','features.js','features.css','float.js','float.html'])manifest.files.out.files.renderer.files[file]={offset:'0'};
+for(const file of ['themes.js','themes.css','courier.png','orbit.png','motion.js','motion.css','tools.js','features.js','features.css','float.js','float.html'])manifest.files.out.files.renderer.files[file]={offset:'0'};
 collect(manifest.files);
 entries.sort((a, b) => Number(a.entry.offset) - Number(b.entry.offset));
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
 assert.match(version, /^\d+\.\d+\.\d+$/);
 let offset = 0;
 const blocks = entries.map(({ relative, entry }) => {
-  const body = fs.readFileSync(path.join(relative.startsWith('node_modules/') ?
+  const body = wrapperOffsets.get(relative) ?? fs.readFileSync(path.join(relative.startsWith('node_modules/') ?
     path.join(source, 'resources/app.asar.unpacked') : root, relative));
   const blockSize = entry.integrity?.blockSize ?? 4194304;
   const hashes = [];
@@ -77,7 +88,7 @@ prefix.writeUInt32LE(size, 8);
 prefix.writeUInt32LE(header.length, 12);
 header.copy(prefix, 16);
 
-const exeName = 'Paste Local.exe';
+const exeName = fs.existsSync(path.join(source, 'Flow Paste.exe')) ? 'Flow Paste.exe' : 'Paste Local.exe';
 const exe = fs.readFileSync(path.join(source, exeName));
 const oldHash = hash(oldHeader);
 const location = exe.indexOf(oldHash);

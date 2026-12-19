@@ -13,6 +13,7 @@ const More = features(O, Yt);
 function Ks(value) {
   return Motion.usePresence(O, value);
 }
+import { themeStage } from "../themes.js";
 import * as Motion from "../motion.js";
 const Tools = createTools(O, Yt);
 const sideStep = 182;
@@ -1049,7 +1050,10 @@ function Vy() {
           }),
         ],
       }),
-      f.jsx("div", {
+      f.jsxs("div", {
+        className: "history-body",
+        children: [
+        f.jsx("div", {
         className: "cards-scroll",
         "aria-busy": r,
         ref: R,
@@ -1330,6 +1334,9 @@ function Vy() {
                   }),
               ],
             }),
+      }),
+        themeStage(f, m?.settings.theme, p, Wt, $, Qe, choose, Yt),
+        ],
       }),
       f.jsxs("footer", {
         className: "footer",
@@ -1905,7 +1912,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.6.3", f.jsx("br", {}), "纸与墨 · Windows"],
+            children: ["Flow Paste 1.6.4", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -1926,7 +1933,7 @@ function Ky({ state: m, save: M, clear: p }) {
               className: "settings-subtitle",
               children: {
                 general: "随时唤起，随手粘贴。",
-                appearance: "羊皮纸的温度，墨色的安静。",
+                appearance: "选择剪贴板的主题和显示方式。",
                 storage: "收藏永久保留，普通历史按你的习惯清理。",
                 privacy: "内容只保存在此设备，不连接云端服务。",
               }[d],
@@ -2035,17 +2042,19 @@ function Ky({ state: m, save: M, clear: p }) {
             d === "appearance" &&
               f.jsxs(f.Fragment, {
                 children: [
-                  f.jsx(More.Look, { s: m.settings, save: et }),
                   f.jsx("div", {
                     className: "theme-options",
                     children: [
                       { id: "light", label: "暖纸", icon: Dh },
                       { id: "dark", label: "夜墨", icon: by },
                       { id: "system", label: "跟随系统", icon: gy },
+                      { id: "courier", label: "暴走信使" },
+                      { id: "orbit", label: "记忆星轨" },
                     ].map((X) =>
                       f.jsxs(
                         "button",
                         {
+                          "aria-pressed": m.settings.theme === X.id,
                           className: `theme-choice ${m.settings.theme === X.id ? "chosen" : ""}`,
                           onClick: () => {
                             et({ theme: X.id });
@@ -2057,7 +2066,7 @@ function Ky({ state: m, save: M, clear: p }) {
                             }),
                             f.jsxs("span", {
                               children: [
-                                f.jsx(X.icon, { size: 14 }),
+                                X.icon && f.jsx(X.icon, { size: 14 }),
                                 X.label,
                                 m.settings.theme === X.id && f.jsx(Dn, { size: 13 }),
                               ],
@@ -2068,6 +2077,7 @@ function Ky({ state: m, save: M, clear: p }) {
                       ),
                     ),
                   }),
+                  f.jsx(More.Look, { s: m.settings, save: et }),
                   f.jsxs("div", {
                     className: "info-box",
                     children: [

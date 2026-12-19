@@ -43,6 +43,59 @@ function landscape() {
   return electron.nativeImage.createFromBitmap(pixels, { width: w, height: h });
 }
 async function selfTest(c) {
+  if (process.argv.includes("--themes-only")) {
+    const out = process.env.PASTE_TEST_OUTPUT || node_path.join(process.cwd(), "outputs");
+    const run = script => c.window.webContents.executeJavaScript(script);
+    const click = selector => run("document.querySelector(" + JSON.stringify(selector) + ").click()");
+    const shot = async name => {
+      await wait(450);
+      node_fs.writeFileSync(node_path.join(out, name + ".png"), (await c.window.webContents.capturePage()).toPNG());
+    };
+    await c.showPanel();
+    if (process.argv.includes("--verify-theme")) {
+      assert.equal((await c.state()).settings.theme, "orbit");
+      await until(() => run("document.documentElement.dataset.theme === 'orbit' && !!document.querySelector('.orbit-node')"));
+      await c.setSettings({ theme: "system" });
+      await until(() => run("!document.querySelector('.art-stage')"));
+      return;
+    }
+    assert.equal((await c.state()).settings.theme, "system");
+    for (const [i, text] of ["周五下午三点，老地方见。","https://type.today","品牌手册","发布会流程","https://figma.com","给设计组的留言","回访清单"].entries())
+      await c.store.call("add", makeClip(text, i % 2 ? "Edge" : "Notion", i * 60000));
+    c.notify("data");
+    await until(() => run("!!document.querySelector('.clip-card')"));
+    for (const theme of ["courier", "orbit"]) {
+      await c.setSettings({panelPosition:"bottom"});
+      c.window.setSize(1240, 360);
+      await wait(300);
+      await click('[aria-label="设置"]');
+      await wait(300);
+      await run("[...document.querySelectorAll('.settings-layout aside button')].find(b=>b.textContent.includes('外观')).click()");
+      await wait(150);
+      assert.equal(await run("document.querySelectorAll('.clean-options').length"), 1);
+      assert.equal(await run("document.querySelectorAll('.theme-choice').length"), 5);
+      await click('.theme-choice:has(.' + theme + ')');
+      await until(async () => (await c.state()).settings.theme === theme);
+      await run("document.querySelector('.theme-choice.chosen').scrollIntoView({block:'center'})");
+      await shot(theme + "-settings");
+      await click('[aria-label="关闭对话框"]');
+      await until(() => run("!!document.querySelector('.art-stage')"));
+      await wait(2900);
+      await shot(theme);
+      if (theme === "orbit") {
+        await click(".orbit-node:nth-child(2)");
+        await until(() => run("document.querySelector('.art-message').textContent.includes('type.today')"));
+        await run("document.querySelector('.art-stage').dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:120}))");
+        await until(() => run("document.querySelector('.art-message').textContent.includes('品牌手册')"));
+      }
+      await c.setSettings({panelPosition:"right"});
+      c.window.setSize(420, 810);
+      await shot(theme + "-side");
+      await c.setSettings({panelPosition:"bottom"});
+    }
+    return;
+  }
+
   const output = process.env.PASTE_TEST_OUTPUT || node_path.join(process.cwd(), "outputs");
   node_fs.mkdirSync(output, { recursive: true });
   const diagnostics = node_path.join(output, "../work");

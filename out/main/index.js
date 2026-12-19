@@ -264,6 +264,9 @@ class ShortcutManager {
   }
 }
 electron.protocol.registerSchemesAsPrivileged([{ scheme: "paste-asset", privileges: { secure: true, standard: true, supportFetchAPI: true } }]);
+function nativeAppearance(theme) {
+  return theme === "orbit" ? "dark" : theme === "courier" ? "light" : theme;
+}
 const testing = process.argv.includes("--self-test");
 const testOutput = process.env.PASTE_TEST_OUTPUT || node_path.join(process.cwd(), "outputs");
 const testDiagnostics = node_path.join(testOutput, "../work");
@@ -611,7 +614,7 @@ async function applySettings(patch) {
     next.panelPosition = patch.panelPosition;
   }
   if (patch.theme !== void 0) {
-    if (!["system", "dark", "light"].includes(patch.theme)) throw new Error("主题无效");
+    if (!["system", "dark", "light", "orbit", "courier"].includes(patch.theme)) throw new Error("主题无效");
     next.theme = patch.theme;
   }
   if (patch.retentionDays !== void 0) {
@@ -641,7 +644,7 @@ async function applySettings(patch) {
   if ("expand" in patch || "excludedApps" in patch) updateExpansion();
   if (patch.panelPosition !== undefined) window.setBounds(panelBounds(null, true));
   if ("edgeDelay" in patch || "panelPosition" in patch || "autoOcr" in patch)desktop?.configure();
-  electron.nativeTheme.themeSource = settings.theme;
+  electron.nativeTheme.themeSource = nativeAppearance(settings.theme);
   notify(["frequent","retentionDays","maxBytes"].some(k=>k in patch)?"data":"prefs");
 }
 async function backup(action) {
@@ -844,7 +847,7 @@ async function run() {
       testMetrics.rawShortcutState = detail;
     }
   });
-  electron.nativeTheme.themeSource = settings.theme;
+  electron.nativeTheme.themeSource = nativeAppearance(settings.theme);
   electron.protocol.handle("paste-asset", (request) => {
     try {
       const url = new URL(request.url), file = decodeURIComponent(url.pathname.slice(1));
