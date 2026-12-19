@@ -99,7 +99,7 @@ for (const name of runtimeFiles) {
   fs.mkdirSync(path.dirname(dest), {recursive:true});
   fs.copyFileSync(path.join(source, name), dest);
 }
-fs.writeFileSync(path.join(target, exeName), exe);
+fs.writeFileSync(path.join(target, 'Flow Paste.exe'), exe);
 fs.writeFileSync(path.join(target, 'resources', 'app.asar'), Buffer.concat([prefix, ...blocks]));
 for (const name of ['icon.png', 'PasteBridge.exe', 'Expand.exe']) {
   fs.copyFileSync(path.join(root, 'resources', name), path.join(target, 'resources', name));

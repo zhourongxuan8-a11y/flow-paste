@@ -1,8 +1,8 @@
 # Windows x64 构建与验证
 
-使用 Windows x64、Node.js 24 和 [1.2.0 安装包](https://github.com/zhourongxuan8-a11y/paste-local/releases/tag/v1.2.0) 中的 Electron 45 运行时。旧安装包 SHA-256 为 `58B82312F1FE5ABDD3B2451952FF5C1C0062396970F5EDF2A66000F7BD4A3E9B`。
+使用 Windows x64、Node.js 24 和 [1.2.0 安装包](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.2.0) 中的 Electron 45 运行时。旧安装包 SHA-256 为 `58B82312F1FE5ABDD3B2451952FF5C1C0062396970F5EDF2A66000F7BD4A3E9B`。
 
-用 7-Zip 解出安装器中的 `app-64.7z`，再解到 `work/runtime`。若 7-Zip 已直接列出应用文件，直接解到该目录。确认能看到 `work/runtime/Paste Local.exe` 和 `work/runtime/resources/app.asar`。脚本读取 1.2.0 的目录结构，精简后的新版不能作为输入。
+用 7-Zip 解出安装器中的 `app-64.7z`，再解到 `work/runtime`。若 7-Zip 已直接列出应用文件，直接解到该目录。确认能看到 `work/runtime/Flow Paste Local.exe` 和 `work/runtime/resources/app.asar`。脚本读取 1.2.0 的目录结构，精简后的新版不能作为输入。
 
 在仓库根目录运行 PowerShell。输出目录 `work/staged` 应为新目录。
 
@@ -15,7 +15,7 @@ Remove-Item Env:NODE_PATH
 node scripts/repack.cjs work/runtime work/staged
 npm install --prefix work/tools --no-save rcedit@4.0.1 electron-builder@26.0.12
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-& 'work/tools/node_modules/rcedit/bin/rcedit-x64.exe' 'work/staged/Paste Local.exe' --set-file-version $version --set-product-version $version
+& 'work/tools/node_modules/rcedit/bin/rcedit-x64.exe' 'work/staged/Flow Paste.exe' --set-file-version $version --set-product-version  --set-version-string ProductName 'Flow Paste' --set-version-string FileDescription 'Flow Paste' --set-version-string OriginalFilename 'Flow Paste.exe' --set-version-string InternalName 'Flow Paste'
 $runtime = (Resolve-Path work/staged).Path
 & 'work/tools/node_modules/.bin/electron-builder.cmd' --projectDir installer --win nsis --x64 --prepackaged $runtime --publish never
 Get-FileHash release/*Setup.exe

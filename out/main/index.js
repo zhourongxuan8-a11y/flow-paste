@@ -355,7 +355,7 @@ function flushToggle() {
 }
 function trayMenu() {
   tray.setContextMenu(electron.Menu.buildFromTemplate([
-    { label: "打开 Paste", click: () => void showPanel() },
+    { label: "打开 Flow Paste", click: () => void showPanel() },
     { label: paused ? "继续记录" : "暂停记录", click: () => {
       paused = !paused; updateExpansion();
       notify("status");
@@ -367,12 +367,12 @@ function trayMenu() {
       else await showPanel();
       notify("settings");
     } },
-    { label: "退出 Paste", click: () => {
+    { label: "退出 Flow Paste", click: () => {
       quitting = true;
       electron.app.quit();
     } }
   ]));
-  tray.setToolTip(paused ? "Paste · 已暂停记录" : "Paste · 随时找回复制的内容");
+  tray.setToolTip(paused ? "Flow Paste · 已暂停记录" : "Flow Paste · 随时找回复制的内容");
 }
 async function state() {
   const shortcut = shortcuts.status();
@@ -565,7 +565,7 @@ async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],car
   } catch (e) {
     const message = e instanceof Error ? e.message : "请手动 Ctrl+V";
     report(message);
-    if (!window.isVisible() && electron.Notification.isSupported()) new electron.Notification({ title: "Paste", body: message }).show();
+    if (!window.isVisible() && electron.Notification.isSupported()) new electron.Notification({ title: "Flow Paste", body: message }).show();
     return { ok: false, message };
   } finally {
     if (!copyOnly && !window.isVisible()) restoreSidebar();
@@ -649,12 +649,12 @@ async function backup(action) {
   if (!["import","export"].includes(action)) throw new Error("无效操作");
   transferring = true;
   try {
-    const filters = [{ name:"Paste Local 备份", extensions:["pastebackup"] }];
+    const filters = [{ name:"Flow Paste 备份", extensions:["pastebackup"] }];
     const importing = action === "import";
     const dialog = electron.dialog;
     const result = importing
-      ? await dialog.showOpenDialog(window, { filters, properties:["openFile"], title:"选择可信的 Paste Local 备份" })
-      : await dialog.showSaveDialog(window, { filters, defaultPath:"Paste-" + new Date().toISOString().slice(0,10) + ".pastebackup", title:"导出未加密备份，请妥善保存" });
+      ? await dialog.showOpenDialog(window, { filters, properties:["openFile"], title:"选择可信的 Flow Paste 备份" })
+      : await dialog.showSaveDialog(window, { filters, defaultPath:"Flow-Paste-" + new Date().toISOString().slice(0,10) + ".pastebackup", title:"导出未加密备份，请妥善保存" });
     if (result.canceled) return null;
     const file = importing ? result.filePaths[0] : result.filePath;
     if (!/\.pastebackup$/i.test(file)) throw new Error("请选择 .pastebackup 文件");
@@ -823,6 +823,13 @@ async function run() {
   store = new Store(root);
   await store.ready;
   settings = await store.call("settings");
+  // Keep the original app ID so upgrades replace the old login entry.
+  if (!testing && !demo && electron.app.isPackaged && settings.launchAtLogin) {
+    const path = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    const login = electron.app.getLoginItemSettings({ path, args: ["--startup"] });
+    if (!login.openAtLogin && login.launchItems?.some(item => item.name === "local.paste.desktop" && item.enabled && node_path.basename(item.path.replaceAll('"', '')).toLowerCase() === "paste local.exe"))
+      electron.app.setLoginItemSettings({ openAtLogin: true, path, args: ["--startup"] });
+  }
   shortcuts = new ShortcutManager(settings.shortcut, () => {
     if (testing) testMetrics.shortcutTriggers = Number(testMetrics.shortcutTriggers || 0) + 1;
     void showPanel().catch(() => report("面板暂时无法打开，请点击托盘重试"));
@@ -954,7 +961,7 @@ else {
     node_fs.mkdirSync(root, { recursive: true });
     node_fs.writeFileSync(node_path.join(root, "startup-failure.txt"), String(e.stack || e));
     if (testing) node_fs.writeFileSync(node_path.join(testDiagnostics, "startup-failure.txt"), String(e.stack || e));
-    else electron.dialog.showErrorBox("Paste 无法启动", "请查看应用数据目录中的 startup-failure.txt。" + String(e.message || e));
+    else electron.dialog.showErrorBox("Flow Paste 无法启动", "请查看应用数据目录中的 startup-failure.txt。" + String(e.message || e));
     electron.app.exit(1);
   });
 }

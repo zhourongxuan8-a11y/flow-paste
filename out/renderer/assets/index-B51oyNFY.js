@@ -522,7 +522,7 @@ function Vy() {
         if (!Array.isArray(mt) || mt.some((Rt) => typeof Rt != "string")) throw new Error();
         Nl(() => Ru(mt, _, !0));
       } catch {
-        zl("请拖入 Paste 中的历史卡片");
+        zl("请拖入 Flow Paste 中的历史卡片");
       }
   }
   function rc(S) {
@@ -776,12 +776,12 @@ function Vy() {
         children: [
           f.jsxs("div", {
             className: "brand",
-            title: "Paste Local",
+            title: "Flow Paste",
             children: [
               f.jsx(Yh, {}),
               f.jsxs("span", {
                 className: "brand-name",
-                children: ["Paste", f.jsx("span", { className: "brand-caption", children: "随身剪贴簿" })],
+                children: ["Flow Paste", f.jsx("span", { className: "brand-caption", children: "随身剪贴簿" })],
               }),
             ],
           }),
@@ -1318,7 +1318,7 @@ function Vy() {
                       ? "点击上方 ＋ 或按 Ctrl + N，创建常用语和资料卡"
                       : ba
                         ? "将历史卡片拖到这个分组，或通过右键菜单收藏"
-                        : "复制文本、链接或图片，Paste 会自动帮你记住",
+                        : "复制文本、链接或图片，Flow Paste 会自动帮你记住",
                 }),
                 Y &&
                   f.jsx("button", {
@@ -1882,7 +1882,7 @@ function Ky({ state: m, save: M, clear: p }) {
             className: "settings-logo",
             children: [
               f.jsx(Yh, {}),
-              f.jsxs("h2", { children: ["Paste", f.jsx("span", { children: "让复制有记忆" })] }),
+              f.jsxs("h2", { children: ["Flow Paste", f.jsx("span", { children: "让复制有记忆" })] }),
             ],
           }),
           [
@@ -1905,7 +1905,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Paste Local 1.6.2", f.jsx("br", {}), "纸与墨 · Windows"],
+            children: ["Flow Paste 1.6.3", f.jsx("br", {}), "纸与墨 · Windows"],
           }),
         ],
       }),
@@ -1991,7 +1991,7 @@ function Ky({ state: m, save: M, clear: p }) {
                     children: [
                       f.jsxs("div", {
                         children: [
-                          f.jsx("strong", { children: "登录时启动 Paste" }),
+                          f.jsx("strong", { children: "登录时启动 Flow Paste" }),
                           f.jsx("p", { children: "登录 Windows 后在后台运行" }),
                         ],
                       }),

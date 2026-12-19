@@ -1,10 +1,10 @@
 {
   "name": "paste-desktop",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "private": true,
   "description": "A local-first Windows clipboard manager",
   "main": "out/main/index.js",
-  "author": "Paste Local",
+  "author": "Flow Paste",
   "license": "MIT",
   "dependencies": {
     "better-sqlite3": "^13.0.3",

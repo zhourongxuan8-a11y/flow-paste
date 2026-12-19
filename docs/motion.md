@@ -1,4 +1,4 @@
-# PASTE Local 1.6 · 动效研究记录
+# Flow Paste 1.6 · 动效研究记录
 
 ## 设计取舍
 

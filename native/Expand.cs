@@ -56,7 +56,7 @@ class Expand {
         if(focus==IntPtr.Zero)return false;
         using(var p=Process.GetProcessById(pid)){
             string file=p.ProcessName+".exe";
-            if(file=="Paste Local.exe"||excluded.Contains(file)||excluded.Contains(p.ProcessName))return false;
+            if(file=="Flow Paste.exe"||file=="Paste Local.exe"||excluded.Contains(file)||excluded.Contains(p.ProcessName))return false;
         }
         IntPtr password;
         return SendMessageTimeout(focus,0xd2,IntPtr.Zero,IntPtr.Zero,2,15,out password)!=IntPtr.Zero&&password==IntPtr.Zero;
