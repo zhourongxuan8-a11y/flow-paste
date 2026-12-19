@@ -185,6 +185,7 @@ function Vy() {
       () => (
         Vl(),
         Yt.onChange((S) => {
+          if (S.kind === "panelIdle") document.body.style.opacity = S.message ? "0" : "";
           if (S.kind === "prefs") Vl();
           if (S.kind === "memo") {
             clearPeek();
@@ -1228,7 +1229,7 @@ function Vy() {
                                           f.jsx(Fm, { size: 23 }),
                                         ],
                                       }),
-                                      f.jsx("p", { className: "link-url", title: S.text, children: S.text }),
+                                      f.jsx("p", { className: "link-url", title: S.text, children: S.text.slice(0, 2048) }),
                                       f.jsxs("span", {
                                         className: "domain",
                                         children: [f.jsx("span", { className: "tiny-dot" }), Js(S.text)],
@@ -1244,7 +1245,8 @@ function Vy() {
                                         )
                                           ? "code-text"
                                           : "",
-                                        children: S.text,
+                                        // Only the clipped card needs an excerpt. Drag, edit and preview use the full record.
+                                        children: S.text.slice(0, 2048),
                                       }),
                                     ],
                                   }),
@@ -1903,7 +1905,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Paste Local 1.6.0", f.jsx("br", {}), "纸与墨 · Windows"],
+            children: ["Paste Local 1.6.2", f.jsx("br", {}), "纸与墨 · Windows"],
           }),
         ],
       }),

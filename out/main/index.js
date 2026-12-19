@@ -316,6 +316,23 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const notify = (kind, message) => {
   if (window && !window.isDestroyed()) window.webContents.send("paste:change", { kind, message });
 };
+// Keep rapid toggles warm. Once hidden, stop painting the panel while the
+// clipboard and keyboard handlers continue to update the live document.
+let idleTimer, panelIdle = false;
+function schedulePanelIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (window.isDestroyed() || window.isVisible() || panelIdle) return;
+    panelIdle = true;
+    notify("panelIdle", true);
+  }, 1500).unref();
+}
+function wakePanel() {
+  clearTimeout(idleTimer);
+  if (!panelIdle) return;
+  panelIdle = false;
+  notify("panelIdle", false);
+}
 function report(message) {
   warning = message;
   notify("status", message);
@@ -403,6 +420,7 @@ async function showPanel(search = false) {
     const bounds=panelBounds(target,focused);
     const prev=window.getBounds?.();
     if(!prev || Object.keys(bounds).some(k=>bounds[k]!==prev[k])) window.setBounds(bounds);
+    wakePanel();
     if (modeChanged || quick) notify("mode",quick?"quick":"full");
     notify("focus");
     if (window.isVisible()) window.focus();
@@ -423,6 +441,7 @@ function restoreSidebar(){
   quick=false;
   returnToDock=false;
   targetValid=false;
+  wakePanel();
   window.setBounds(panelBounds(null,true));
   notify("mode","full");
   window.showInactive();
@@ -470,7 +489,7 @@ async function readCapture(meta, force = false) {
       const clip = {
         id,
         type,
-        title: type === "image" ? "图片" : text.trim().split(/\r?\n/)[0].slice(0, 100) || "富文本",
+        title: type === "image" ? "图片" : text.trim().slice(0, 101).split(/\r?\n/, 1)[0].slice(0, 100) || "富文本",
         text,
         html,
         rtf,
@@ -842,6 +861,8 @@ async function run() {
     ...panelBounds(),
     frame: false,
     transparent: true,
+    // Load the renderer and IPC eagerly, defer the first surface until shown.
+    paintWhenInitiallyHidden: false,
     show: false,
     resizable: false,
     alwaysOnTop: true,
@@ -851,6 +872,8 @@ async function run() {
     icon: iconPath,
     webPreferences: { preload: node_path.join(__dirname, "../preload/index.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
+  window.on("hide", schedulePanelIdle);
+  window.on("show", wakePanel);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (e) => e.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
@@ -874,6 +897,7 @@ async function run() {
   desktop=require("./desktop.js")({electron,store,window,assetRoot,helper:node_path.join(node_path.dirname(bridgePath),"Expand.exe"),
     settings:()=>settings,blocked:()=>interacting&&window.isVisible()||transferring||showing||hiding||pasting||shortcuts.status().recording||quick&&window.isVisible(),
     showEdge:display=>{
+      wakePanel();
       if(quick){quick=false;notify("mode","full")}
       targetValid=false;
       window.setBounds(panelBounds(display));
@@ -899,6 +923,7 @@ async function run() {
     void store.call("cleanup").then(removed => {if(removed)notify("data")}).catch(() => report("历史清理失败，请检查存储空间"));
   }, 36e5).unref();
   panelReady = true;
+  schedulePanelIdle();
   desktop.configure();
   if (testing) await runSelfTest();
   else if (demo || manualLaunchPending || !process.argv.includes("--startup")) await showPanel();
