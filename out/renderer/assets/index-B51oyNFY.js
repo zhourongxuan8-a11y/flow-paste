@@ -337,7 +337,7 @@ function Vy() {
     te = O.useCallback(
       async (S, _ = !1, J = !1) => {
         if (S.kind === "phrase" && (S.templateError || Tools.variables(S.text).length)) {
-          openTool({ view: "use", clip: S });
+          openTool({ view: "use", clip: S, plain: !!_ });
           return;
         }
         if (!se.current) {
@@ -580,6 +580,7 @@ function Vy() {
         copy,
         used.map((c) => c.id),
         caret,
+        !!tool?.clip?.image && !tool.plain,
       );
       if (result.ok) {
         kt("");
@@ -704,7 +705,7 @@ function Vy() {
               },
             }),
           shownTool.view === "use" &&
-            f.jsx(Tools.Use, { clip: shownTool.clip, output, edit: () => editTool(shownTool.clip) }),
+            f.jsx(Tools.Use, { clip: shownTool.plain ? {...shownTool.clip,image:""} : shownTool.clip, output, edit: () => editTool(shownTool.clip) }),
           shownTool.view === "merge" && f.jsx(Tools.Merge, { clips: shownTool.clips, output }),
           shownTool.view === "new" &&
             f.jsxs("div", {
@@ -1242,7 +1243,7 @@ function Vy() {
                                   })
                                 : f.jsxs(f.Fragment, {
                                     children: [
-                                      f.jsx("h3", { children: S.title }),
+                                      f.jsxs("h3", { children: [S.image && f.jsx("img",{src:Yt.imageUrl(S.thumb),alt:"配图",style:{width:30,height:25,objectFit:"cover",verticalAlign:"middle",marginRight:6,borderRadius:4}}),S.title] }),
                                       f.jsx("p", {
                                         className: /\b(const |function |import |export |SELECT |def )/.test(
                                           S.text,
@@ -1260,7 +1261,7 @@ function Vy() {
                           children: [
                             f.jsxs("span", {
                               children: [
-                                S.trigger || S.category || Xh[S.type],
+                                S.kind==="phrase" && S.image ? "图文" : S.trigger || S.category || Xh[S.type],
                                 S.tags?.length
                                   ? f.jsx("span", {
                                       className: "tag-summary",
@@ -1912,7 +1913,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.6.4", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.8.0", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -1935,7 +1936,7 @@ function Ky({ state: m, save: M, clear: p }) {
                 general: "随时唤起，随手粘贴。",
                 appearance: "选择剪贴板的主题和显示方式。",
                 storage: "收藏永久保留，普通历史按你的习惯清理。",
-                privacy: "内容只保存在此设备，不连接云端服务。",
+                privacy: "内容保存在本机。检查更新仅访问 GitHub 获取公开版本和安装包。",
               }[d],
             }),
             d === "general" &&
@@ -1985,6 +1986,17 @@ function Ky({ state: m, save: M, clear: p }) {
                     children: m.quickRegistered
                       ? "快捷搜索 · Ctrl + Alt + Space"
                       : "快捷搜索组合键不可用，可从面板打开",
+                  }),
+                  f.jsxs("div", {
+                    className:"setting-row",
+                    children:[
+                      f.jsxs("div",{children:[
+                        f.jsx("strong",{children:"自动检查更新"}),
+                        f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.8.0"})
+                      ]}),
+                      f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
+                    ]
                   }),
                   f.jsx(More.General, { s: m.settings, save: et }),
                   f.jsx(Gy, {

@@ -34,3 +34,9 @@ $fw='C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $refs=@('Windows.Foundation','Windows.Media','Windows.Globalization','Windows.Graphics','Windows.Storage') | ForEach-Object {"/r:C:\Windows\System32\WinMetadata\$_.winmd"}
 & "$fw\csc.exe" /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 "/r:$fw\System.Runtime.WindowsRuntime.dll" "/r:C:\Windows\Microsoft.NET\assembly\GAC_MSIL\System.Runtime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.dll" $refs /out:resources\Expand.exe native\Expand.cs native\Desktop.cs
 ```
+
+## 从 1.8.0 开始发布更新
+
+执行 `node scripts/release-guard.cjs` 和 `node scripts/test-updates.cjs`。构建脚本会核对公开文件清单、二进制哈希、敏感路径和常见令牌。新增文件需人工确认后同步更新 scripts/public-files.json 和 .gitignore。发布前检查暂存区差异和拟推送的提交，示例和截图只用虚构数据。禁止把工作目录、用户目录、备份或日志打包。
+
+保持 package.json 的 name、installer 的 appId、NSIS guid 及 userData 路径不变。用 v主.次.修订 格式创建 GitHub 正式 Release 并标为 Latest，只附加 Flow-Paste-主.次.修订-Windows-x64-Setup.exe。确认 GitHub API 返回该附件的 sha256 摘要。更新信任仓库发布权限，请保护维护者账号。仅推送代码不会触发更新。

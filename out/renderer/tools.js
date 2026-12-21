@@ -37,6 +37,16 @@ export function createTools(React, api) {
       [busy, setBusy] = state(false);
     const profile = kind === "profile",
       phrase = kind === "phrase";
+    const [picture,setPicture]=state(undefined);
+    const canAttach=phrase && (!clip.id || (clip.kind==="phrase" && !!clip.image));
+    const preview=canAttach && (picture===undefined && clip.thumb ? api.imageUrl(clip.thumb) : picture);
+    async function choosePicture(){
+      setIssue("");
+      try{
+        const url=await api.choosePicture();
+        if(url)setPicture(url);
+      }catch(e){setIssue(e.message.split("Error: ").pop())}
+    }
     const list = () => [
       ...new Set(
         tags
@@ -56,9 +66,10 @@ export function createTools(React, api) {
           kind,
           title,
           text: body,
+          picture: canAttach ? picture : undefined,
           tags: list(),
           fields,
-          trigger: phrase ? key : "",
+          trigger: phrase && !preview ? key : "",
           boardId: target,
         });
         done(kind === "clip" ? "标签已更新" : "已保存到常用");
@@ -92,8 +103,16 @@ export function createTools(React, api) {
         hint(
           "用 {{称呼}} 留下待填内容。{{日期}} 和 {{时间}} 自动填写。用 {{引用:标题}} 插入常用语，{{光标}} 指定输入位置。",
         ),
-      phrase && field("输入缩写 · 可选", key, setKey, { placeholder: "例如 ;dz", maxLength: 25 }),
-      phrase &&
+      canAttach && h("div",{className:"phrase-picture"},
+        preview && h("img",{src:preview,alt:"常用语配图"}),
+        h("div",null,
+          button(preview?"更换图片":"＋ 添加图片",choosePicture,"secondary-button",{disabled:busy}),
+          preview && button("移除",()=>setPicture(null),"text-button"),
+          hint(preview?"先粘贴文字，再粘贴图片。图文不支持缩写和光标定位。":"可选一张 PNG 或 JPG，最大 20 MB。")
+        )
+      ),
+      phrase && !preview && field("输入缩写 · 可选", key, setKey, { placeholder: "例如 ;dz", maxLength: 25 }),
+      phrase && !preview &&
         hint(
           app.settings.expand
             ? "英文键盘输入缩写后按空格展开。支持固定引用和光标定位。"
@@ -166,6 +185,7 @@ export function createTools(React, api) {
       { className: "tool-form" },
       h("h2", null, clip.title),
       error(clip.templateError),
+      clip.image && h("div",{className:"phrase-picture"},h("img",{src:api.imageUrl(clip.thumb),alt:"常用语配图"}), hint("先粘贴文字，再粘贴图片。")),
       profile
         ? clip.fields.map((f, i) =>
             h(
@@ -195,7 +215,7 @@ export function createTools(React, api) {
         button("复制全部", () => output(profile ? clip.text : text, true), "secondary-button", {
           disabled: !profile && missing,
         }),
-        button(profile ? "全部粘贴" : "粘贴", () => output(profile ? clip.text : text), "primary-button", {
+        button(profile ? "全部粘贴" : clip.image ? "粘贴图文" : "粘贴", () => output(profile ? clip.text : text), "primary-button", {
           disabled: !profile && missing,
         }),
       ),
@@ -219,7 +239,7 @@ export function createTools(React, api) {
       .map((x) => (x.kind === "phrase" ? fill(x.expanded ?? x.text, values) : x.text))
       .join(sep === "custom" ? custom : sep);
     const problem = items.find((x) => x.templateError)?.templateError;
-    const unsupported = !!problem || items.some((c) => c.type === "image");
+    const unsupported = !!problem || items.some((c) => c.type === "image" || c.image);
     return h(
       "div",
       { className: "tool-form" },

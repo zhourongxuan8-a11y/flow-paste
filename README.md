@@ -2,7 +2,7 @@
 
 Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.6.4 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.6.4/Flow-Paste-1.6.4-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.6.4) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.8.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.8.0/Flow-Paste-1.8.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.8.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
 
@@ -11,6 +11,18 @@ Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历
 1. 安装后按 `Ctrl + Alt + V` 打开面板，按 `Ctrl + N` 新建常用语。
 2. 标题填「确认收件」，正文填「你好，{{称呼}}，资料已于 {{日期}} 收到。」并保存。
 3. 回到聊天输入框，按 `Ctrl + Alt + Space`，搜索「确认收件」并按回车。填写称呼，核对预览后点「粘贴」。
+
+## 1.8.0 侧栏与自动更新
+
+侧栏搜索与分组分行留白。在「设置 → 通用 → 自动检查更新」可关闭默认检查，或点击「检查更新」。首次安装支持更新的版本后，启动约 30 秒及每 24 小时检查一次 GitHub 正式版。确认下载后校验安装包大小和 GitHub 的 SHA-256，确认安装后重启。普通提交和预发布版本不会触发提示。
+
+更新检查仅请求公开版本信息，下载只获取安装文件。GitHub 可以看到正常网络请求中的 IP 等信息。历史、配图、常用语和设置保存在本机。更新沿用原数据目录，保留原来的历史清理规则。自动安装前在数据目录 updates 下生成临时的未加密 before-update.pastebackup。升级后检查数据库及记录数量再清理，异常时请保留该文件，可通过备份导入恢复内容。备份不含设备设置。
+
+## 1.7.0 图文常用语
+
+按 Ctrl + N 新建常用语，写好正文，点「添加图片」选择一张 PNG 或 JPG，保存后可用标题搜索。按回车依次粘贴文字和图片，确认后自行发送。Shift + 回车只粘贴文字。接收应用需要支持粘贴图片。
+
+图文常用语支持模板变量、换图、移除图片和备份。复制历史保持原样，历史记录转为常用语时仅保存纯文本。图文不支持缩写和光标定位。
 
 ## 1.6.4 新增两款可选主题
 

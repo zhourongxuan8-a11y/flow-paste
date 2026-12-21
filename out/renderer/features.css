@@ -141,3 +141,28 @@
     width: 100%;
   }
 }
+
+.phrase-picture { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+.phrase-picture > div { flex:1; min-width:160px }
+.phrase-picture img { width:96px; height:76px; object-fit:contain; border-radius:6px; background:#8881 }
+.phrase-picture small { display:block; margin-top:6px }
+
+/* Keep the search tools and the horizontally scrollable groups on distinct rows. */
+.app.docked .toolbar {
+  padding: 15px 14px 11px;
+  column-gap: 4px;
+  row-gap: 14px;
+  height: auto;
+}
+.app.docked .search-box { height: 36px; margin-inline: 3px; border-radius: 10px }
+.app.docked .search-box input { min-width: 0; font-size: 13px }
+.app.docked .boards { gap: 6px; scrollbar-width: none; padding-block: 1px }
+.app.docked .board-tab { padding: 7px 10px; border-radius: 9px; line-height: 19px }
+.app.docked .board-tab.active::after { display: none }
+.app.docked .collection-head { padding-inline: 16px; height: 50px }
+.app.docked .filter-popover { top: 57px }
+@media (max-width: 420px) {
+  .app.docked .toolbar { padding-inline: 11px; column-gap: 2px }
+  .app.docked .search-box { padding-inline: 8px; gap: 5px }
+  .app.docked .board-tab { padding-inline: 9px }
+}

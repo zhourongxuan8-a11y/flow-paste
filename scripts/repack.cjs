@@ -8,6 +8,8 @@ if (!runtimePath || !outputPath) {
   throw new Error('Usage: node scripts/repack.cjs <extracted-v1.2.0-runtime> <new-output-directory>');
 }
 const root = path.resolve(__dirname, '..');
+const guard = require('./release-guard.cjs');
+guard.audit();
 const source = fs.realpathSync(runtimePath);
 const target = path.resolve(outputPath);
 assert.ok(!fs.existsSync(target), 'Output directory must be new');
@@ -68,6 +70,8 @@ let offset = 0;
 const blocks = entries.map(({ relative, entry }) => {
   const body = wrapperOffsets.get(relative) ?? fs.readFileSync(path.join(relative.startsWith('node_modules/') ?
     path.join(source, 'resources/app.asar.unpacked') : root, relative));
+  if(!relative.startsWith('node_modules/'))guard.check(relative,body);
+  else assert.match(relative,/^node_modules\/better-sqlite3\/(LICENSE|package\.json|lib\/(methods\/)?[a-z-]+\.js)$/);
   const blockSize = entry.integrity?.blockSize ?? 4194304;
   const hashes = [];
   for (let i = 0; i < Math.max(1, body.length); i += blockSize) {

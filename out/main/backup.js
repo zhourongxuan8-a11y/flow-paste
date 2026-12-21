@@ -73,10 +73,11 @@ module.exports = ({ db, root, insert, settings, library }) => {
         const pins = db.prepare("SELECT boardId FROM pins WHERE clipId=?");
         for (const row of db.prepare("SELECT * FROM clips ORDER BY copiedAt,id").iterate()) {
           const { sourcePath, image, thumb, bytes, ...clip } = row;
+          if(image && clip.type==="text")clip.picture=true;
           if(library)clip.meta = library.exportMeta(row);
           clip.boards = pins.all(row.id).map(p => p.boardId);
           out.put(Buffer.from(JSON.stringify(clip)));
-          if (clip.type === "image") {
+          if (clip.type === "image" || clip.picture) {
             for (const name of [image, thumb]) out.put(fs.readFileSync(imagePath(name)));
           }
           count++;
@@ -132,15 +133,17 @@ module.exports = ({ db, root, insert, settings, library }) => {
             && c.title.length <= 160 && c.source.length <= 4096 && /^[a-f0-9]{64}$/.test(c.hash)
             && ["width","height","createdAt","copiedAt"].every(k => Number.isSafeInteger(c[k]) && c[k] >= 0 && c[k] <= 8640000000000000)
             && Array.isArray(c.boards) && c.boards.every(id => map.has(id)));
-          const images = c.type === "image" ? [input.get(), input.get()] : [];
+          if(c.picture) check(c.picture===true && c.type==="text" && c.meta?.kind==="phrase" && !c.meta.trigger && !c.html && !c.rtf);
+          const images = c.type === "image" || c.picture ? [input.get(), input.get()] : [];
           for (const b of images) check(b.length >= 24 && b.subarray(0,8).toString("hex") === "89504e470d0a1a0a");
+          if(c.picture) check(c.hash===createHash("sha256").update(JSON.stringify(["phrase",c.text])).update(images[0]).digest("hex"));
           if (!images.length) check(c.hash === createHash("sha256").update(JSON.stringify([c.type,c.text,c.html,c.rtf])).digest("hex"));
           const match = find.get(c.hash);
           const id = match?.id || randomUUID();
           if (match) duplicates++;
           else {
             if (retentionDays && c.copiedAt < cutoff && !c.boards.length && (!c.meta || c.meta.kind==='clip')) { expired++; continue; }
-            const bytes = images.length ? images[0].length + images[1].length :
+            const bytes = images.length ? images[0].length + images[1].length + (c.picture ? Buffer.byteLength(c.text) : 0) :
               Buffer.byteLength(c.text) + Buffer.byteLength(c.html) + Buffer.byteLength(c.rtf, "base64");
             if ((remaining -= bytes) < 0) throw new Error("空间不足，请先提高存储上限。此次导入已取消");
             const names = images.map((b, i) => {

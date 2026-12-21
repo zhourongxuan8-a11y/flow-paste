@@ -43,6 +43,31 @@ function landscape() {
   return electron.nativeImage.createFromBitmap(pixels, { width: w, height: h });
 }
 async function selfTest(c) {
+  if(process.argv.includes("--sidebar-only")){
+    const run=script=>c.window.webContents.executeJavaScript(script);
+    if(process.argv.includes("--check-release")){
+      const updates=require("../updates.js");
+      const latest=await updates.latest((url,init)=>electron.net.fetch(url,init),"0.0.0");
+      assert.ok(latest?.version);
+      node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"release.txt"),latest.version);
+    }
+    await c.setSettings({panelPosition:"right",theme:"dark"});
+    for(const name of ["项目资料","日常回复","工作笔记"])await c.store.call("boardSave",{name,color:"#cb936b"});
+    await c.store.call("add",makeClip("会议安排\n周五下午三点，会议室见。"));
+    c.notify("data");
+    await c.showPanel();
+    await until(()=>run("document.querySelectorAll('.board-tab').length>=5"));
+    for(const width of [400,480]){
+      c.window.setSize(width,760);
+      await wait(500);
+      const result=await run("(()=>{const rect=s=>document.querySelector(s).getBoundingClientRect();return {gap:rect('.boards').top-rect('.search-box').bottom,top:rect('.search-box').top,right:rect('.toolbar button:last-child').right,width:innerWidth}})()");
+      node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,width+".png"),(await c.window.webContents.capturePage()).toPNG());
+      assert.ok(result.gap>=13 && result.top>=12 && result.right<=result.width,JSON.stringify(result));
+    }
+    await run("document.querySelector('[aria-label=设置]').click()");
+    await until(()=>run("document.body.innerText.includes('自动检查更新')"));
+    return;
+  }
   if (process.argv.includes("--themes-only")) {
     const out = process.env.PASTE_TEST_OUTPUT || node_path.join(process.cwd(), "outputs");
     const run = script => c.window.webContents.executeJavaScript(script);

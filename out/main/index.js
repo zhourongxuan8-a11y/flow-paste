@@ -356,6 +356,96 @@ function flushToggle() {
     void showPanel(queuedMode);
   }
 }
+const updates=require("./updates.js");
+const currentVersion=electron.app.getVersion();
+const updateRoot=node_path.join(root,"updates");
+const rollback=node_path.join(updateRoot,"before-update.pastebackup");
+const pendingVersion=node_path.join(updateRoot,"pending-version");
+let checking=false,installing=false;
+async function finishUpdate(){
+  try{
+    const {target,count}=JSON.parse(await node_fs.promises.readFile(pendingVersion,"utf8"));
+    if(!target || (await store.call("stats")).count<count)return;
+    if(target!==currentVersion && !updates.newer(currentVersion,target))return;
+    if((await store.call("integrity")).result!=="ok")return;
+    await node_fs.promises.rm(rollback,{force:true});
+    await node_fs.promises.rm(pendingVersion,{force:true});
+    for(const name of await node_fs.promises.readdir(updateRoot)){
+      if(!/^flow-update-[a-zA-Z0-9]{6}$/.test(name))continue;
+      const dir=node_path.join(updateRoot,name);
+      if(!(await node_fs.promises.lstat(dir)).isDirectory())continue;
+      await node_fs.promises.rm(node_path.join(dir,"Flow-Paste-Setup.exe"),{force:true});
+      await node_fs.promises.rmdir(dir);
+    }
+  }catch{/* No pending update, or the installer is still closing. */}
+}
+async function updatePrompt(message,detail,action){
+  const options={type:"info",title:"Flow Paste",message,detail,
+    buttons:action?[action,"稍后"]:["知道了"],defaultId:0,cancelId:action?1:0};
+  const parent=window.isVisible();
+  transferring=true;
+  try{
+    const result=await (parent?electron.dialog.showMessageBox(window,options):electron.dialog.showMessageBox(options));
+    return result.response===0;
+  }finally{transferring=false}
+}
+async function checkUpdates(manual=false){
+  if(testing || demo || explicitRoot || !electron.app.isPackaged || quitting)return;
+  if(checking || transferring || pasting){
+    if(manual)notify("status","正在处理其他操作，请稍后再试");
+    return;
+  }
+  if(!manual && (!settings.autoUpdate || (window.isVisible() && interacting)))return;
+  checking=true;
+  let file,started=false,stage="检查更新失败，请检查网络或稍后重试。";
+  try{
+    const fetcher=(url,init)=>electron.net.fetch(url,init);
+    const asset=await updates.latest(fetcher,currentVersion);
+    if(quitting || transferring || pasting || (!manual && (!settings.autoUpdate || (window.isVisible() && interacting))))return;
+    if(!asset){
+      if(manual)await updatePrompt("已是最新版本","Flow Paste "+currentVersion);
+      return;
+    }
+    const detail="当前版本 "+currentVersion+"  ·  下载约 "+Math.ceil(asset.size/1048576)+" MB\n更新保留本机历史、常用语、图片和设置。下载完成后可选择重启时间。";
+    if(!await updatePrompt("发现新版本 "+asset.version,detail,"下载更新"))return;
+    started=true;
+    stage="下载或校验未通过，已取消更新。请稍后重试。";
+    await node_fs.promises.mkdir(updateRoot,{recursive:true});
+    file=await updates.download(fetcher,asset,updateRoot);
+    if(quitting || transferring || pasting)return;
+    if(!await updatePrompt("已校验 Flow Paste "+asset.version,
+      "请先保存正在编辑的内容。安装前会在本机临时备份，成功升级并检查数据后自动清理。","安装并重启"))return;
+    transferring=true;
+    installing=true;
+    try{
+      stage="无法生成本机备份，已停止安装。请检查磁盘空间。";
+      await settingsWrites;
+      await capturing;
+      if((await store.call("integrity")).result!=="ok")throw Error("database");
+      const {count}=await store.call("exportData",rollback);
+      await node_fs.promises.writeFile(pendingVersion,JSON.stringify({target:asset.version,count}));
+      stage="无法启动安装程序，请稍后重试。";
+      // Recheck after the user prompt and backup, immediately before launch.
+      const hash=node_crypto.createHash("sha256");
+      for await(const chunk of node_fs.createReadStream(file))hash.update(chunk);
+      if("sha256:"+hash.digest("hex")!==asset.digest)throw Error("installer changed");
+      const child=node_child_process.spawn(file,[],{detached:true,stdio:"ignore",windowsHide:true});
+      await node_events.once(child,"spawn");
+      child.unref();
+      file=null;
+      quitting=true;
+      electron.app.quit();
+    }finally{transferring=false;installing=false}
+  }catch{
+    if(!quitting && !transferring && (manual || started))await updatePrompt("更新未完成",stage);
+  }finally{
+    if(file){
+      await node_fs.promises.rm(file,{force:true}).catch(()=>{});
+      await node_fs.promises.rmdir(node_path.dirname(file)).catch(()=>{});
+    }
+    checking=false;
+  }
+}
 function trayMenu() {
   tray.setContextMenu(electron.Menu.buildFromTemplate([
     { label: "打开 Flow Paste", click: () => void showPanel() },
@@ -370,6 +460,7 @@ function trayMenu() {
       else await showPanel();
       notify("settings");
     } },
+    { label: "检查更新…", click: () => void checkUpdates(true) },
     { label: "退出 Flow Paste", click: () => {
       quitting = true;
       electron.app.quit();
@@ -535,16 +626,30 @@ async function readCapture(meta, force = false) {
     }
   }
 }
+function phrasePicture(data){
+  if(typeof data!=="string" || data.length>28*1024*1024)throw Error("请选择 20 MB 以内的图片");
+  const image=electron.nativeImage.createFromDataURL(data);
+  if(image.isEmpty())throw Error("图片无法读取，请选择 PNG 或 JPG");
+  const {width,height}=image.getSize();
+  if(width*height>32000000)throw Error("图片尺寸过大，请缩小后重试");
+  const png=image.toPNG();
+  if(png.length>32*1024*1024)throw Error("图片过大，请缩小后重试");
+  const ratio=Math.min(1,640/width,768/height);
+  const thumb=ratio===1?png:image.resize({width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio))}).toPNG();
+  return {png,thumb,width,height};
+}
 async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],caret=0) {
   if (pasting) return { ok: false, message: "正在粘贴，请稍候" };
   pasting = true;
   try {
-    const clip = custom === undefined ? await store.call("get", id) : { type:"text", text:custom };
+    const clip = id ? await store.call("get", id) : { type:"text", text:custom };
     if (!clip) throw new Error("记录已不存在");
     if(clip.kind==="phrase"){
       if(clip.templateError)throw Error(clip.templateError);
-      clip.text=(clip.expanded??clip.text).replace("{{光标}}","");
+      clip.text=custom ?? (clip.expanded??clip.text).replace("{{光标}}","");
     }
+    const combo=clip.kind==="phrase" && clip.image && !plain;
+    const picture=combo ? await node_fs.promises.readFile(node_path.join(assetRoot,clip.image)) : null;
     const data = { "web application/x.paste-local": new Blob(["1"]) };
     if (clip.type === "image") {
       if (!node_fs.existsSync(node_path.join(assetRoot, clip.image))) throw new Error("图片文件已丢失");
@@ -554,14 +659,28 @@ async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],car
       if (!plain && clip.html) data["text/html"] = new Blob([clip.html], { type: "text/html" });
       if (!plain && clip.rtf) data["text/rtf"] = new Blob([new Uint8Array(Buffer.from(clip.rtf, "base64"))], { type: "text/rtf" });
     }
+    if(picture && copyOnly){
+      const safe=clip.text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replace(/\r?\n/g,"<br>");
+      data["text/html"]=new Blob([safe+'<br><img src="data:image/png;base64,'+picture.toString("base64")+'">'],{type:"text/html"});
+    }
     await electron.clipboard.write([new electron.ClipboardItem(data)]);
     if (copyOnly) return { ok: true, message: "已复制到剪贴板" };
     if (pendingTarget) await pendingTarget;
     if (!docked()) window.hide();
     if (!targetValid) throw new Error("内容已复制，请回到目标应用按 Ctrl+V");
     if (docked()) window.blur();
+    const sequence=picture && (await bridge.call("ping")).sequence;
     await bridge.call("paste");
-    if(caret>0 && Number.isSafeInteger(caret) && !testing)node_child_process.execFile(node_path.join(node_path.dirname(bridgePath),"Expand.exe"),["caret",String(caret)],{windowsHide:true,timeout:1600},err=>{if(err)notify("status","目标应用无法定位光标")});
+    if(picture){
+      await sleep(320);
+      if((await bridge.call("ping")).sequence!==sequence)throw Error("剪贴板已变化，已停止粘贴图片");
+      await electron.clipboard.write([new electron.ClipboardItem({
+        "web application/x.paste-local":new Blob(["1"]),
+        "image/png":new Blob([picture],{type:"image/png"})
+      })]);
+      await bridge.call("paste");
+    }
+    if(!picture && caret>0 && Number.isSafeInteger(caret) && !testing)node_child_process.execFile(node_path.join(node_path.dirname(bridgePath),"Expand.exe"),["caret",String(caret)],{windowsHide:true,timeout:1600},err=>{if(err)notify("status","目标应用无法定位光标")});
     const keys=id?[id]:used;
     if(keys.length)void store.call("used",keys).then(()=>{if(settings.frequent)notify("data")}).catch(()=>{});
     return { ok: true, message: "已发送粘贴" };
@@ -605,7 +724,7 @@ async function applySettings(patch) {
   const next = { ...settings };
   if (!patch || typeof patch !== "object") throw new Error("设置无效");
   if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
-  for(const k of ["autoOcr","frequent","hoverPreview"])if(k in patch)next[k]=patch[k]===true;
+  for(const k of ["autoOcr","frequent","hoverPreview","autoUpdate"])if(k in patch)next[k]=patch[k]===true;
   if([100,300,500].includes(patch.edgeDelay))next.edgeDelay=patch.edgeDelay;
   if(Array.isArray(patch.hiddenParts))next.hiddenParts=["brand","source","time","size","footer","icons"].filter(k=>patch.hiddenParts.includes(k));
   if (patch.expand !== undefined) next.expand = patch.expand === true;
@@ -685,6 +804,7 @@ function prepareTarget() {
 }
 function setupIPC() {
   electron.ipcMain.handle("paste:call", async (event, method, ...args) => {
+    if(installing)throw Error("正在备份并安装更新");
     const card=desktop?.cardFor(event.sender);
     if(card&&event.senderFrame===event.sender.mainFrame&&method==="desktop"){
       const [op,value]=args;
@@ -705,9 +825,29 @@ function setupIPC() {
         if(op==="star"){const star=await store.call("star",id);notify("data");return star}
         throw Error("未知操作");
       }
+      case "checkUpdates": return checkUpdates(true);
       case "quick": return showPanel(true);
-      case "output": return pasteClip(null,true,!!args[1],string(args[0],10*1024*1024),ids(args[2]||[]),args[3]);
+      case "output": {
+        const used=ids(args[2]||[]);
+        const phrase=args[4] && used.length===1 ? used[0] : null;
+        return pasteClip(phrase,!phrase,!!args[1],string(args[0],10*1024*1024),used,args[3]);
+      }
+      case "choosePicture": {
+        if(transferring)throw Error("请稍后再试");
+        transferring=true;
+        try{
+          const result=await electron.dialog.showOpenDialog(window,{title:"添加图片",properties:["openFile"],filters:[{name:"图片",extensions:["png","jpg","jpeg"]}]});
+          if(result.canceled)return;
+          const file=result.filePaths[0];
+          if((await node_fs.promises.stat(file)).size>20*1024*1024)throw Error("请选择 20 MB 以内的图片");
+          const data=await node_fs.promises.readFile(file);
+          const url="data:image/"+(/\.png$/i.test(file)?"png":"jpeg")+";base64,"+data.toString("base64");
+          phrasePicture(url);
+          return url;
+        }finally{transferring=false}
+      }
       case "librarySave": {
+        if(args[0].picture)args[0].picture=phrasePicture(args[0].picture);
         const key=await store.call("librarySave",args[0]);
         updateExpansion();desktop.syncCards();notify("data");return key;
       }
@@ -864,6 +1004,7 @@ async function run() {
   });
   bridge.on("unavailable", (message) => report(message));
   bridge.on("clipboard", (meta) => {
+    if(installing)return;
     capturing = capturing.then(() => readCapture(meta)).catch(() => report("采集暂不可用，请暂停后重试"));
   });
   bridge.start();
@@ -935,6 +1076,11 @@ async function run() {
   panelReady = true;
   schedulePanelIdle();
   desktop.configure();
+  if(!testing && !demo && !explicitRoot && electron.app.isPackaged){
+    void finishUpdate();
+    setTimeout(()=>void checkUpdates(),30000).unref();
+    setInterval(()=>void checkUpdates(),24*60*60*1000).unref();
+  }
   if (testing) await runSelfTest();
   else if (demo || manualLaunchPending || !process.argv.includes("--startup")) await showPanel();
 }

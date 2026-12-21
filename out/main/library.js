@@ -22,7 +22,9 @@ function validate(m) {
   return {kind:m.kind, tags, trigger, fields};
 }
 
-module.exports = function library(db, insert, settings, extra) {
+module.exports = function library(db, insert, settings, extra, root) {
+  const fs=require("node:fs"), path=require("node:path");
+  const folder=path.join(root,"images");
   db.exec("CREATE TABLE IF NOT EXISTS details(clipId TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, kind TEXT NOT NULL,tags TEXT NOT NULL,triggerKey TEXT NOT NULL,fields TEXT NOT NULL);"+
     "CREATE UNIQUE INDEX IF NOT EXISTS shortcut_keys ON details(triggerKey) WHERE triggerKey<>'';"+
     "CREATE INDEX IF NOT EXISTS detail_kind ON details(kind);"+
@@ -44,7 +46,7 @@ module.exports = function library(db, insert, settings, extra) {
     }
     write.run(id,kind,JSON.stringify(tags),key,JSON.stringify(fields));
   }
-  const save = db.transaction(m=>{
+  const saveTransaction = db.transaction((m,written)=>{
     const meta=validate(m);
     const id=m.id || randomUUID(), prev=m.id && get.get(id);
     if (m.id && !prev) throw Error("卡片已删除");
@@ -57,23 +59,53 @@ module.exports = function library(db, insert, settings, extra) {
     if (typeof text!=="string" || !text.trim() || text.length>1000000) throw Error("请输入正文，最多 100 万字");
 
     const now=Date.now(), title=m.title.trim().slice(0,160)||text.split("\n")[0].slice(0,100);
-    const hash=createHash("sha256").update(JSON.stringify(["text",text,"",""])).digest("hex");
+    const existing=prev?.type==="text" && prev.image && read.get(id)?.kind==="phrase";
+    if(m.picture && (meta.kind!=="phrase" || (prev && !existing))) throw Error("请从新建常用语添加图片");
+    let image="",thumb="",width=0,height=0,png,small;
+    if(m.picture){
+      png=Buffer.from(m.picture.png);
+      small=Buffer.from(m.picture.thumb);
+      const name=randomUUID();
+      image=name+".png";
+      thumb=name+"-thumb.png";
+      ({width,height}=m.picture);
+    }else if(existing && m.picture!==null){
+      ({image,thumb,width,height}=prev);
+      png=fs.readFileSync(path.join(folder,image));
+      small=fs.readFileSync(path.join(folder,thumb));
+    }
+    const hash=png ? createHash("sha256").update(JSON.stringify(["phrase",text])).update(png).digest("hex")
+      : createHash("sha256").update(JSON.stringify(["text",text,"",""])).digest("hex");
     if (db.prepare("SELECT 1 FROM clips WHERE hash=? AND id<>?").get(hash,id)) throw Error("内容已存在，请在原卡片上编辑或转为常用语");
-    const bytes=Buffer.byteLength(text);
+    const bytes=Buffer.byteLength(text)+(png?.length||0)+(small?.length||0);
     if (db.prepare("SELECT COALESCE(SUM(bytes),0) n FROM clips").get().n+bytes-(prev?.bytes||0)>settings().maxBytes) throw Error("存储空间不足");
-    const source=meta.kind==="phrase"?"常用语":"资料卡";
+    const source=meta.kind==="phrase"?(png?"图文常用语":"常用语"):"资料卡";
     if (prev) {
       if (prev.type==="image") throw Error("图片不能转为常用语");
-      db.prepare("UPDATE clips SET title=?,text=?,type='text',source=?,hash=?,bytes=?,html='',rtf='' WHERE id=?").run(title,text,source,hash,bytes,id);
-    } else insert.run({id,type:"text",title,text,source,hash,bytes,html:"",rtf:"",image:"",thumb:"",width:0,height:0,sourcePath:"",createdAt:now,copiedAt:now});
+      db.prepare("UPDATE clips SET title=?,text=?,type='text',source=?,hash=?,bytes=?,html='',rtf='',image=?,thumb=?,width=?,height=? WHERE id=?").run(title,text,source,hash,bytes,image,thumb,width,height,id);
+    } else insert.run({id,type:"text",title,text,source,hash,bytes,html:"",rtf:"",image,thumb,width,height,sourcePath:"",createdAt:now,copiedAt:now});
     set(id,meta);
     if(meta.kind==="phrase"){
       const result=extra.resolve(text,[id]);
+      if(png && (meta.trigger || result.includes("{{光标}}")))throw Error("图文常用语不支持缩写和光标定位");
       if(meta.trigger&&(result.length>10000||/\{\{[^{}]+\}\}/.test(result.replace("{{光标}}",""))))throw Error("缩写只支持固定文本、固定引用和一个光标位置");
     }
     if(m.boardId) db.prepare("INSERT OR IGNORE INTO pins VALUES(?,?)").run(id,m.boardId);
+    if(m.picture) for(const [file,data] of [[image,png],[thumb,small]]){
+      const dest=path.join(folder,file);
+      const fd=fs.openSync(dest,"wx");
+      written.push(dest);
+      try{fs.writeFileSync(fd,data)}finally{fs.closeSync(fd)}
+    }
     return id;
   });
+  function save(m){
+    const written=[];
+    try{return saveTransaction(m,written)}catch(e){
+      for(const dest of written)fs.rmSync(dest,{force:true});
+      throw e;
+    }
+  }
   const place=db.prepare("INSERT OR REPLACE INTO layout VALUES(?,?,?,?)");
   const positions=db.prepare("SELECT boardId,top,rank FROM layout WHERE clipId=?");
   const ordered=db.prepare("SELECT c.id,coalesce(l.top,0) AS fixed FROM pins p JOIN clips c ON p.clipId=c.id LEFT JOIN layout l ON l.clipId=c.id AND l.boardId=p.boardId WHERE p.boardId=? ORDER BY fixed DESC,l.rank IS NULL,l.rank,c.copiedAt DESC,c.id DESC");

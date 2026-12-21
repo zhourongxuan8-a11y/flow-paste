@@ -73,7 +73,7 @@ function cleanup(sweepImages = true) {
 const columns = ["id", "type", "title", "text", "html", "rtf", "image", "thumb", "width", "height", "source", "sourcePath", "copiedAt", "createdAt", "hash", "bytes"];
 const insert = db.prepare(`INSERT INTO clips(${columns.join(",")}) VALUES(${columns.map((c) => "@" + c).join(",")})`);
 const extra={};
-const library = require("./library.js")(db,insert,settings,extra);
+const library = require("./library.js")(db,insert,settings,extra,root);
 Object.assign(extra,require("./extras.js")(db,settings,imagesGC));
 const methods = {
   note:extra.note, used:extra.used, star:extra.star, undo:extra.undo,
@@ -168,6 +168,7 @@ const methods = {
     if (!clip) throw new Error("记录不存在");
     if (patch.title !== void 0) clip.title = patch.title.trim().slice(0, 160) || "未命名";
     if (patch.text !== void 0) {
+      if (clip.kind==="phrase" && clip.image) throw Error("请在常用语编辑器中修改图文");
       if (clip.type === "image") throw new Error("图片不支持文本编辑");
       clip.text = patch.text;
       clip.html = "";

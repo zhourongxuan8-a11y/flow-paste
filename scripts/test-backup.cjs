@@ -132,6 +132,34 @@ async function test() {
     assert.equal((await call("query",{library:true})).total,3);
     assert.equal((await call("integrity")).result,"ok");
   });
+  const picture={png,thumb:png,width:png.readUInt32BE(16),height:png.readUInt32BE(20)};
+  const phrase={kind:"phrase",title:"图文测试",text:"你好{{称呼}}",tags:[],picture};
+  await database("pictures",async (call,root)=>{
+    const id=await call("librarySave",phrase);
+    await assert.rejects(call("librarySave",phrase),/内容已存在/);
+    const plain=await call("librarySave",{...phrase,picture:null});
+    await assert.rejects(call("librarySave",{...phrase,id:plain}),/新建/);
+    const other=fs.readFileSync(path.resolve("out/renderer/orbit.png"));
+    const second=await call("librarySave",{...phrase,picture:{...picture,png:other}});
+    await call("librarySave",{...phrase,id:second,text:"移除图片",picture:null});
+    assert.equal((await call("get",second)).image,"");
+    const first=await call("get",id);
+    await call("librarySave",{...phrase,id,text:"已修改{{称呼}}",picture:undefined});
+    assert.equal((await call("get",id)).image,first.image);
+    await call("clearHistory");
+    await call("exportData",file);
+  });
+  await database("restore-pictures",async(call,root)=>{
+    await call("importData",file);
+    await call("importData",file);
+    const items=(await call("query",{library:true,summary:true})).items;
+    assert.equal(items.length,3);
+    const restored=items.find(c=>c.image);
+    assert.equal(restored.text,"已修改{{称呼}}");
+    assert.deepEqual(fs.readFileSync(path.join(root,"images",restored.image)),png);
+    assert.equal((await call("get",restored.id)).bytes,png.length*2+Buffer.byteLength(restored.text));
+  });
+  console.log("PASS picture phrases, editing, deduplication, restore and quota accounting");
   console.log("PASS library, triggers, tags, category, ordering and restore");
   console.log("PASS backup round trip, multi-board pins, local settings, retention, deduplication, quota and corruption rollback");
 }
