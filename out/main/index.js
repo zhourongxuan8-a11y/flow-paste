@@ -308,6 +308,7 @@ async function refreshExpansion() {
   child.stdin.write(".\n");
 }
 function updateExpansion(){ void refreshExpansion().catch(()=>report("无法更新缩写")); }
+let targetHandle = 0;
 let targetValid = false, pasting = false, hiding = false;
 let shortcuts, showing = false;
 let queuedMode=false, queuedToggle = false, panelRequest = 0, panelStarted = 0;
@@ -506,7 +507,7 @@ async function showPanel(search = false) {
   try {
     captureEpoch++;
     const focused = window.isVisible() && window.isFocused();
-    const target = focused ? null : await fastBridge("capture");
+    const target = focused ? null : await captureDestination();
     if (!focused) targetValid = !!target?.valid;
     returnToDock = search && docked() && window.isVisible();
     const modeChanged = quick !== search;
@@ -542,7 +543,7 @@ function restoreSidebar(){
 }
 async function hidePanel(restore = true) {
   shortcuts.cancelRecording();
-  if (hiding || transferring) return;
+  if (hiding || transferring || pasting) return;
   hiding = true;
   try {
     if (window.isVisible()) notify("hide");
@@ -666,18 +667,27 @@ async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],car
     await electron.clipboard.write([new electron.ClipboardItem(data)]);
     if (copyOnly) return { ok: true, message: "已复制到剪贴板" };
     if (pendingTarget) await pendingTarget;
+    const destination=targetHandle;
+    if(targetValid && !window.isFocused() && (await bridge.call("desktop")).foreground!==destination)
+      throw Error("原窗口已关闭或已切换，已停止粘贴");
     if (!docked()) window.hide();
     if (!targetValid) throw new Error("内容已复制，请回到目标应用按 Ctrl+V");
     if (docked()) window.blur();
     const sequence=picture && (await bridge.call("ping")).sequence;
     await bridge.call("paste");
     if(picture){
-      await sleep(320);
+      // A window switch cancels the picture even if the user returns during the gap.
+      for(let tick=0;tick<8;tick++){
+        await requireDestination(destination);
+        await sleep(40);
+      }
+      await requireDestination(destination);
       if((await bridge.call("ping")).sequence!==sequence)throw Error("剪贴板已变化，已停止粘贴图片");
       await electron.clipboard.write([new electron.ClipboardItem({
         "web application/x.paste-local":new Blob(["1"]),
         "image/png":new Blob([picture],{type:"image/png"})
       })]);
+      await requireDestination(destination);
       await bridge.call("paste");
     }
     if(!picture && caret>0 && Number.isSafeInteger(caret) && !testing)node_child_process.execFile(node_path.join(node_path.dirname(bridgePath),"Expand.exe"),["caret",String(caret)],{windowsHide:true,timeout:1600},err=>{if(err)notify("status","目标应用无法定位光标")});
@@ -723,6 +733,7 @@ async function saveSettings(patch) {
 async function applySettings(patch) {
   const next = { ...settings };
   if (!patch || typeof patch !== "object") throw new Error("设置无效");
+  if (["cards","compact","list"].includes(patch.browseMode)) next.browseMode=patch.browseMode;
   if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
   for(const k of ["autoOcr","frequent","hoverPreview","autoUpdate"])if(k in patch)next[k]=patch[k]===true;
   if([100,300,500].includes(patch.edgeDelay))next.edgeDelay=patch.edgeDelay;
@@ -793,12 +804,28 @@ async function backup(action) {
     return stats;
   } finally { transferring = false; }
 }
+// Keep the HWND for the whole operation. The bridge normally restores its last
+// captured window on paste, which would steal focus back after a user switch.
+async function captureDestination(){
+  const epoch=captureEpoch;
+  const [before, target, after]=await Promise.all([fastBridge("desktop"),fastBridge("capture"),fastBridge("desktop")]);
+  if(epoch!==captureEpoch)return null;
+  const hwnd=before?.foreground;
+  const own=electron.BrowserWindow.getAllWindows().some(w=>!w.isDestroyed() && w.getNativeWindowHandle().readUInt32LE(0)===hwnd);
+  targetHandle=hwnd && !own && hwnd===after?.foreground && target?.valid ? hwnd : 0;
+  return targetHandle ? target : null;
+}
+async function requireDestination(hwnd){
+  const current=await bridge.call("desktop");
+  if(!hwnd || current.foreground!==hwnd || targetHandle!==hwnd)
+    throw Error("原窗口已关闭或已切换，已停止粘贴图片");
+}
 // Capture on entry while the destination still owns keyboard focus.
 function prepareTarget() {
   if (!docked() || transferring || pasting || window.isFocused() || !window.isVisible()) return;
   const epoch = ++captureEpoch;
   targetValid = false;
-  pendingTarget = fastBridge("capture").then(target => {
+  pendingTarget = captureDestination().then(target => {
     if (epoch === captureEpoch) targetValid = !!target?.valid;
   }).finally(() => { if (epoch === captureEpoch) pendingTarget = undefined; });
 }

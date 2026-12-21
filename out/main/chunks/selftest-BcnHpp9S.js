@@ -43,6 +43,75 @@ function landscape() {
   return electron.nativeImage.createFromBitmap(pixels, { width: w, height: h });
 }
 async function selfTest(c) {
+  if(process.argv.includes("--views-only")){
+    const out=process.env.PASTE_TEST_OUTPUT;
+    const run=s=>c.window.webContents.executeJavaScript(s);
+    const log=x=>node_fs.appendFileSync(node_path.join(out,"results.txt"),JSON.stringify(x)+"\n");
+    const shot=async name=>{
+      const image=await c.window.webContents.capturePage();
+      node_fs.writeFileSync(node_path.join(out,name+".png"),image.resize({width:Math.round(c.window.getSize()[0])}).toPNG());
+    };
+    const choose=async mode=>{
+      await run("document.querySelector('[aria-label=设置]').click()");
+      await wait(240);
+      await run("[...document.querySelectorAll('.settings-layout aside button')].find(b=>b.textContent.includes('外观')).click()");
+      await until(()=>run("!!document.querySelector('.browse-options')"));
+      await run("document.querySelectorAll('.browse-options button')["+["cards","compact","list"].indexOf(mode)+"].click()");
+      await until(async()=> (await c.state()).settings.browseMode===mode);
+      await wait(1100);
+      if(mode==="compact")await shot("settings");
+      await run("document.querySelector('[aria-label=关闭对话框]').click()");
+      await wait(300);
+    };
+    await c.setSettings({panelPosition:"right",theme:"dark",hoverPreview:false});
+    c.window.setResizable(true);
+    const samples=["春季发布会日程\n上午十点签到，十一点开始演示。","https://example.org/design","设计评审记录\n调整封面留白，保留主标题。","试用反馈\n快捷搜索和常用回复","项目资料 / 营销 / 图片","会议邀请\n周五 15:00","超长标题".repeat(120)];
+    await c.store.call("seed",Array.from({length:154},(_,i)=>makeClip(samples[i] || "示例记录 "+i,["Notion","Edge","超长来源名称".repeat(5),"Word"][i%4],(i+1)*60000)));
+    const png=landscape().toPNG();
+    await c.store.call("librarySave",{kind:"phrase",title:"活动邀请",text:"欢迎参加本周的线下活动。",tags:["回复"],picture:{png,thumb:png,width:960,height:640}});
+    c.notify("data");
+    await c.showPanel();
+    await until(()=>run("!!document.querySelector('.view-cards .clip-card')"));
+    for(const mode of ["compact","list","cards"]){
+      await choose(mode);
+      for(const [position,width,height,theme] of [
+        ["right",400,900,"dark"],["edge",480,768,"light"],["right",420,720,"orbit"],
+        ["bottom",950,360,"system"],["bottom",660,260,"courier"],["bottom",1240,480,"orbit"]]){
+        await c.setSettings({panelPosition:position,theme});
+        c.window.setBounds({x:15,y:15,width,height});
+        await wait(width===400?900:540);
+        const result=await run(`(()=>{
+          const host=document.querySelector('.cards-scroll'), bounds=host.getBoundingClientRect();
+          const rects=Array.from(host.querySelectorAll('article'),e=>e.getBoundingClientRect());
+          return {actual:[innerWidth,innerHeight],visible:rects.filter(r=>r.top>=bounds.top-1 && r.bottom<=bounds.bottom+1 && r.left>=bounds.left-1 && r.right<=bounds.right+1).length,
+          overlap:rects.some((r,i)=>rects.slice(i+1).some(b=>b.left<r.right && b.top<r.bottom && b.bottom>r.top && b.right>r.left)),
+          cross:document.querySelector('.docked')?host.scrollWidth-host.clientWidth:host.scrollHeight-host.clientHeight,
+          mode:document.querySelector('main').className}
+        })()`);
+        log({expected:mode,position,width,height,theme,...result});
+        assert(Math.abs(result.actual[0]-width)<3 && Math.abs(result.actual[1]-height)<3,JSON.stringify(result));
+        if(width===400 || width===950 || width===660)await shot(mode+width);
+        if(width===400)assert(result.visible>=({cards:3,compact:8,list:15})[mode]);
+        if(width===950){
+          await run("document.querySelector('article').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))");
+          await until(()=>run("document.querySelector('article[aria-selected=true]')?.getBoundingClientRect().left>100"));
+          await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}))");
+          await until(()=>run("document.querySelector('article[aria-selected=true]')?.dataset.index==='0'"));
+        }
+        assert(result.mode.includes("view-"+mode) && result.visible>0 && !result.overlap && result.cross<=2,JSON.stringify(result));
+      }
+      await c.setSettings({panelPosition:"right",theme:"dark"});
+      c.window.setSize(400,900);
+      await wait(300);
+      await run("document.querySelector('article').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))");
+      await until(()=>run("Number(document.querySelector('article[aria-selected=true]')?.dataset.index)>=59"));
+      await until(()=>run("Number(document.querySelector('article:last-child')?.dataset.index)>=60"));
+      await run("document.querySelector('article').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}))");
+      await until(()=>run("document.querySelector('article[aria-selected=true]')?.dataset.index==='0'"));
+    }
+    return;
+  }
+
   if(process.argv.includes("--sidebar-only")){
     const run=script=>c.window.webContents.executeJavaScript(script);
     if(process.argv.includes("--check-release")){

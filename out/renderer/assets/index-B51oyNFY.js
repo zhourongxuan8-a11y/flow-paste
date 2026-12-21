@@ -16,7 +16,36 @@ function Ks(value) {
 import { themeStage } from "../themes.js";
 import * as Motion from "../motion.js";
 const Tools = createTools(O, Yt);
-const sideStep = 182;
+function denseItem(S, index, selected, list, use) {
+  const image = S.thumb && (S.type==="image" || S.kind==="phrase");
+  const title = S.title || S.text || S.source;
+  const summary = S.note || (S.type==="image" ? S.width+" × "+S.height :
+    (S.text.startsWith(title) ? S.text.slice(title.length, title.length+300).trim() : S.text.slice(0,300)));
+  const icon = S.kind==="phrase" ? Oh : S.type==="link" ? my : S.kind==="profile" ? qh : Uh;
+  const thumb = image ? f.jsx("img", {
+    className:"row-thumb", src:Yt.imageUrl(S.thumb), alt:S.kind==="phrase"?"图文":"图片",
+    draggable:S.type==="image", title:S.type==="image"?"拖出图片":"常用语配图",
+    onDragStart:S.type==="image" ? e=>{e.stopPropagation();e.preventDefault();Yt.dragImage(S.id)} : undefined
+  }) : f.jsx("span",{className:"source-icon",children:f.jsx(icon,{size:list?13:17})});
+  return [
+    thumb,
+    f.jsxs("div",{className:"row-main",children:[
+      f.jsxs("div",{className:"row-line",children:[
+        (S.fixed || S.star) ? f.jsx(ks,{size:12,className:"pin-mark"}) : null,
+        f.jsx("strong",{children:title.slice(0,160)}),
+        S.kind!=="clip" && !list && f.jsx("button",{className:"row-action",onClick:e=>{e.stopPropagation();use(S)},children:S.kind==="profile"?"字段":image?"图文":"常用语"})
+      ]}),
+      !list && summary && f.jsx("div",{className:"row-summary",children:summary.slice(0,220)}),
+      !list && f.jsxs("div",{className:"row-meta",children:[
+        f.jsx("span",{className:"source-name",children:S.source.replace(/\.exe$/i,"")}),
+        S.tags?.length>0 && f.jsx("span",{children:"#"+S.tags.join(" #")}),
+        f.jsx("span",{className:"card-age",children:Ly(S.copiedAt)})
+      ]})
+    ]}),
+    list && f.jsx("span",{className:"source-name",children:S.source.replace(/\.exe$/i,"")}),
+    selected ? f.jsx(Dn,{size:15,className:"row-check"}) : f.jsx("span",{className:"row-num",children:index<9?"Ctrl "+(index+1):""})
+  ];
+}
 function Vy() {
   const [tool, openTool] = O.useState(null),
     [quickMode, setQuickMode] = O.useState(false);
@@ -60,6 +89,13 @@ function Vy() {
     pinTimer = O.useRef(),
     [Ll, Ye] = O.useState(""),
     side = ["right", "edge"].includes(m?.settings.panelPosition),
+    browseMode = m?.settings.browseMode || "cards",
+    dense = browseMode!=="cards",
+    [viewport, setViewport] = O.useState({width:window.innerWidth,height:window.innerHeight}),
+    sideStep = browseMode==="list" ? 42 : dense ? 80 : 182,
+    rows = side || !dense ? 1 : Math.max(1,Math.floor(viewport.height/sideStep)),
+    column = !dense ? Uu : Math.max(180, Math.floor((viewport.width+10)/Math.max(1,Math.floor((viewport.width+10)/276)))),
+    stepSize = side ? sideStep : column,
     Qt = p[Wt],
     Ge = O.useRef(""),
     Xe = O.useRef(!1),
@@ -123,7 +159,7 @@ function Vy() {
             list = R.current,
             items = result.items;
           const axis = current.side ? "scrollTop" : "scrollLeft",
-            step = current.side ? sideStep : Uu;
+            step = current.stepSize;
           const scroll = same && list ? list[axis] : 0;
           let next = 0,
             offset = scroll;
@@ -131,9 +167,9 @@ function Vy() {
             const index = items.findIndex((v) => v.id === current.p[current.Wt]?.id);
             next = index < 0 ? Math.min(current.Wt, items.length - 1) : index;
             if (scroll >= step) {
-              const first = Math.floor(scroll / step);
+              const first = Math.floor(scroll / step)*current.rows;
               const anchor = items.findIndex((v) => v.id === current.p[first]?.id);
-              if (anchor >= 0 && Math.abs(anchor - first) <= 8) offset += step * (anchor - first);
+              if (anchor >= 0 && Math.abs(anchor - first) <= 8) offset += step * (Math.floor(anchor/current.rows) - first/current.rows);
             }
           }
           const updated = new Set(items.map((v) => v.id));
@@ -145,7 +181,7 @@ function Vy() {
           K(result.total);
           vl(next);
           Ct(retained.length ? retained : items.length ? [items[next].id] : []);
-          tt(Math.max(0, Math.floor(offset / step) - 2));
+          tt(Math.max(0, Math.floor(offset / step) - 2)*current.rows);
         } catch (e) {
           if (ticket === at.current) kt(String(e));
         } finally {
@@ -155,7 +191,7 @@ function Vy() {
       },
       [ya],
     );
-  live.current = { p, Wt, selected: $, side, query: Ge.current };
+  live.current = { p, Wt, selected: $, side, rows, stepSize, query: Ge.current };
   O.useLayoutEffect(() => {
     const list = R.current,
       patch = changes.current;
@@ -165,7 +201,7 @@ function Vy() {
       list.dataset.result = String(at.current);
       Motion.stopWheel(list);
       list[patch.axis] = patch.offset;
-      Motion.layout(list, patch.previous, p, side, patch.step, patch.same);
+      if(rows===1 || !patch.same) Motion.layout(list, patch.previous, p, side, patch.step, patch.same);
     }
     if (restoreFocus.current) {
       restoreFocus.current = false;
@@ -276,20 +312,31 @@ function Vy() {
     O.useEffect(() => {
       m && F && F !== library && !m.boards.some((S) => S.id === F) && ht("");
     }, [m, F]);
+  O.useLayoutEffect(()=>{
+    const el=R.current;
+    if(!el)return;
+    const observer=new ResizeObserver(([entry])=>{
+      const {width,height}=entry.contentRect;
+      if(width && height)setViewport({width,height});
+    });
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[quickMode,side]);
   O.useLayoutEffect(() => {
     const el = R.current;
     if (!el) return;
-    const [left, top] = savedScroll.current || [0, 0];
+    const position = Math.floor(Wt/rows)*stepSize;
+    const [left, top] = savedScroll.current || (side ? [0,position] : [position,0]);
     savedScroll.current = null;
-    tt(Math.max(0, Math.floor(side ? top / sideStep : left / Uu) - 2));
     el.scrollTo(left, top);
+    tt(Math.max(0, Math.floor((side ? el.scrollTop : el.scrollLeft) / stepSize) - 2)*rows);
     const vertical = (e) => Motion.wheel(el, e, true);
     if (side) el.addEventListener("wheel", vertical, { passive: false });
     return () => {
       el.removeEventListener("wheel", vertical);
       Motion.stopWheel(el);
     };
-  }, [side, quickMode]);
+  }, [side, quickMode, rows, stepSize, browseMode]);
   const ga = O.useCallback(async () => {
       if (Xe.current || p.length >= Q || Ge.current !== ya) return;
       Xe.current = !0;
@@ -310,11 +357,10 @@ function Vy() {
         const list = R.current;
         if (list) {
           Motion.stopWheel(list);
-          const step = side ? sideStep : Uu,
-            size = side ? sideStep - 12 : ic;
+          const step = stepSize, size = dense ? step - 8 : side ? sideStep - 12 : ic;
           const axis = side ? "scrollTop" : "scrollLeft",
             span = side ? list.clientHeight : list.clientWidth;
-          const start = S * step,
+          const start = Math.floor(S/rows) * step,
             pos = list[axis];
           const goal =
             start < pos
@@ -325,14 +371,14 @@ function Vy() {
           restoreFocus.current = !!document.activeElement?.closest(".clip-card");
           if (goal !== pos) {
             list[axis] = goal;
-            tt(Math.max(0, Math.floor(goal / step) - 2));
+            tt(Math.max(0, Math.floor(goal / step) - 2)*rows);
             if (Math.abs(goal - pos) <= step * 1.1)
               Motion.shift(list.firstElementChild, Math.sign(goal - pos) * 10, side);
           }
         }
         S > p.length - 10 && ga();
       },
-      [p, ga, side],
+      [p, ga, side, rows, stepSize, dense],
     ),
     te = O.useCallback(
       async (S, _ = !1, J = !1) => {
@@ -469,12 +515,12 @@ function Vy() {
               .catch((e) => zl(e.message));
             return;
           }
-          if (side && ["ArrowDown", "ArrowUp"].includes(_.key)) {
+          if ((side || dense) && ["ArrowDown", "ArrowUp"].includes(_.key)) {
             _.preventDefault(), Qe(Wt + (_.key === "ArrowDown" ? 1 : -1));
             return;
           }
           if (_.key === "ArrowRight" || _.key === "ArrowLeft") {
-            _.preventDefault(), Qe(Wt + (_.key === "ArrowRight" ? 1 : -1));
+            _.preventDefault(), Qe(Wt + (_.key === "ArrowRight" ? rows : -rows));
             return;
           }
           if (_.key === "Home") {
@@ -746,14 +792,14 @@ function Vy() {
         (V || vt) && f.jsx("div", { className: "status-message", children: V || vt }),
       ],
     });
-  const ml = p.slice(ul, ul + Math.ceil(side ? window.innerHeight / sideStep : window.innerWidth / Uu) + 4),
+  const ml = p.slice(ul, ul + (Math.ceil((side ? viewport.height : viewport.width) / stepSize) + 5)*rows),
     ba = m?.boards.find((S) => S.id === F),
     yl = () => {
       Ut(null), L(null);
     };
   return f.jsxs("main", {
     ref: q,
-    className: `app ${side ? "docked" : Pl ? "compact" : ""} ${(m?.settings.hiddenParts || []).map((part) => "hide-" + part).join(" ")}`,
+    className: `app view-${browseMode} ${side ? "docked" : Pl ? "compact" : ""} ${(m?.settings.hiddenParts || []).map((part) => "hide-" + part).join(" ")}`,
     onPointerDown: () => {
       yl();
       Jt(false);
@@ -1069,8 +1115,8 @@ function Vy() {
             if (S.scrollTop + S.clientHeight > S.scrollHeight - sideStep * 8) ga();
             return;
           }
-          tt(Math.max(0, Math.floor(S.scrollLeft / Uu) - 2)),
-            S.scrollLeft + S.clientWidth > S.scrollWidth - Uu * 8 && ga();
+          tt(Math.max(0, Math.floor(S.scrollLeft / column) - 2)*rows),
+            S.scrollLeft + S.clientWidth > S.scrollWidth - column * 8 && ga();
         },
         children: p.length
           ? f.jsx(
@@ -1080,7 +1126,7 @@ function Vy() {
                 role: "listbox",
                 "aria-label": "剪贴板记录",
                 "aria-multiselectable": "true",
-                style: side ? { height: p.length * sideStep } : { width: p.length * Uu - Gh },
+                style: side ? { height: p.length * sideStep } : { width: Math.ceil(p.length / rows)*column - (dense ? 10 : Gh) },
                 children: ml.map((S, _) => {
                   const J = ul + _,
                     mt = Qy[S.source] || fc[(S.source.charCodeAt(0) || 0) % fc.length],
@@ -1097,7 +1143,10 @@ function Vy() {
                       "aria-setsize": Q,
                       className: `clip-card ${Rt ? "selected" : ""} ${S.type}-card`,
                       style: {
-                        ...(side
+                        ...(dense ? {
+                          left:side?0:Math.floor(J/rows)*column,top:(side?J:J%rows)*sideStep,
+                          width:side?"100%":column-10,height:sideStep-(browseMode==="list"?3:7)
+                        } : side
                           ? { left: 0, top: J * sideStep, height: sideStep - 12, width: "100%" }
                           : { left: J * Uu, width: ic }),
                         "--card-color": mt,
@@ -1145,7 +1194,7 @@ function Vy() {
                         }
                         Lt.dataTransfer.effectAllowed = "copy";
                       },
-                      children: [
+                      children: dense ? denseItem(S,J,Rt,browseMode==="list",Sa) : [
                         f.jsxs("div", {
                           className: "card-top",
                           children: [
@@ -1913,7 +1962,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.8.0", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.9.0", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -1993,7 +2042,7 @@ function Ky({ state: m, save: M, clear: p }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.8.0"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.9.0"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]
@@ -2089,6 +2138,13 @@ function Ky({ state: m, save: M, clear: p }) {
                       ),
                     ),
                   }),
+                  f.jsxs("div",{className:"setting-row browse-picker",children:[
+                    f.jsxs("div",{children:[f.jsx("strong",{children:"浏览方式"}),f.jsx("p",{children:"卡片看全貌，紧凑看摘要，列表只看一行。"})]}),
+                    f.jsx("div",{role:"group","aria-label":"浏览方式",className:"browse-options",
+                      children:[["cards","卡片"],["compact","紧凑"],["list","列表"]].map(([id,label])=>
+                        f.jsx("button",{type:"button","aria-pressed":m.settings.browseMode===id,disabled:E,
+                          onClick:()=>et({browseMode:id}),children:label},id))})
+                  ]}),
                   f.jsx(More.Look, { s: m.settings, save: et }),
                   f.jsxs("div", {
                     className: "info-box",
@@ -2101,7 +2157,7 @@ function Ky({ state: m, save: M, clear: p }) {
                             children: [
                               "拖动面板上方的把手调整高度。",
                               f.jsx("br", {}),
-                              "缩小时自动切换为紧凑卡片。动效遵循系统“减少动画”偏好。",
+                              "面板缩小时自动调整排版。动效遵循系统“减少动画”偏好。",
                             ],
                           }),
                         ],

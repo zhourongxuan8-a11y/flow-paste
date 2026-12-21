@@ -2,7 +2,7 @@
 
 Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.8.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.8.0/Flow-Paste-1.8.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.8.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.9.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.9.0/Flow-Paste-1.9.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.9.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
 
@@ -11,6 +11,12 @@ Windows 本地剪贴板与常用语工具。用 `Ctrl + Alt + V` 浏览复制历
 1. 安装后按 `Ctrl + Alt + V` 打开面板，按 `Ctrl + N` 新建常用语。
 2. 标题填「确认收件」，正文填「你好，{{称呼}}，资料已于 {{日期}} 收到。」并保存。
 3. 回到聊天输入框，按 `Ctrl + Alt + Space`，搜索「确认收件」并按回车。填写称呼，核对预览后点「粘贴」。
+
+## 1.9.0 浏览方式与图文粘贴
+
+在「设置 → 外观 → 浏览方式」选择卡片、紧凑或列表。默认卡片保留大图预览，紧凑显示摘要和缩略图，列表每条占一行。右侧按行浏览，底部根据高度自动分列。按空格查看选中项，双击粘贴。设置保存在本机。
+
+图文常用语在粘贴文字后会复查原窗口和剪贴板。检测到切换窗口、关闭目标或复制其他内容时会停止粘贴图片。接收应用决定能否插入图片。
 
 ## 1.8.0 侧栏与自动更新
 
