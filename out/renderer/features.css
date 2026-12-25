@@ -201,3 +201,59 @@
 .row-check { color:var(--accent-ink) }
 .app.view-compact .row-num:empty { width:0 }
 @media(forced-colors:active){.browse-options button[aria-pressed=true]{outline:2px solid Highlight}}
+
+/* Keep the four entry points stable even with hundreds of groups. */
+.app.docked .boards { display:grid; grid-template-columns:repeat(4,1fr); gap:4px }
+.app.docked .boards .board-tab { justify-content:center; padding-inline:3px }
+.group-chevron { width:6px; height:6px; border:solid currentColor; border-width:0 1.4px 1.4px 0; transform:translateY(-2px) rotate(45deg); opacity:.8 }
+[aria-expanded=true] .group-chevron { transform:translateY(1px) rotate(225deg) }
+.section-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.collection-head .result-count { flex:none }
+.group-panel { position:fixed; width:min(330px,calc(100vw - 24px)); display:flex; flex-direction:column; padding:10px; font-size:13px; transform-origin:top left; user-select:none }
+.docked .group-panel { width:calc(100vw - 24px) }
+.tree-header,.tree-shortcuts,.tree-row,.tree-name,.tree-options { display:flex; align-items:center; gap:6px }
+.tree-header .text-button { flex:none; padding-inline:7px }
+.tree-header input,.tree-search,.tag-box { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; min-width:0; font-size:13px; padding:8px 10px; width:100% }
+.tree-header input:focus,.tree-search:focus,.tag-box:focus-within { outline:1px solid var(--accent) }
+.tree-shortcuts { border-bottom:1px solid var(--line); padding:7px 0; margin-bottom:4px }
+.tree-shortcuts button,.tree-options button,.tag-suggest button,.tag-token { background:var(--hover); border-radius:6px; font-size:12px; color:var(--body); padding:5px 8px }
+.tree-shortcuts .on,.tree-options button:hover,.tree-shortcuts button:hover,.tree-row.chosen,.tree-row.over,.tag-token,.tag-suggest button:is(:hover,.active) { background:var(--accent-soft); color:var(--accent-ink) }
+.tree-list { min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; max-height:min(55vh,520px) }
+.tree-row { gap:0; border-radius:7px; padding-right:3px; margin:1px 0 }
+.tree-row:not(.chosen,.over):hover,.tree-more[aria-expanded=true] { background:var(--hover) }
+.tree-row .tree-arrow,.tree-space,.tree-more { flex:none; width:26px; height:27px; border-radius:6px; color:var(--muted); line-height:1; padding:0 }
+.tree-more { font-weight:700; font-size:14px; letter-spacing:1px }
+.tree-row .tree-arrow { font:22px/1 Arial }
+.tree-row .tree-arrow[aria-expanded=true] { transform:rotate(90deg) }
+.tree-more:hover,.tree-arrow:hover { background:var(--panel); color:var(--accent-ink) }
+.tree-name { flex:1; min-width:0; padding:0 6px 0 1px; gap:9px; height:35px }
+.tree-name span,.tag-suggest button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.tree-name b { color:var(--accent); font-weight:500 }
+.tree-name small { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums }
+.tree-options { flex-wrap:wrap; justify-content:flex-end; gap:4px; padding:4px 0 8px }
+.tree-options .danger { color:var(--accent-ink) }
+.tree-empty { color:var(--muted); text-align:center; font-size:12px }
+.tag-editor { display:grid; gap:5px; font-size:12px; color:var(--body); min-width:0 }
+.tag-box,.tag-suggest { display:flex; flex-wrap:wrap; align-items:center; gap:5px }
+.tag-box { padding:6px 8px; cursor:text; max-height:128px; overflow:auto; scrollbar-width:thin }
+.tag-box input { flex:1; min-width:min(176px,100%); padding:3px 0; background:none; border:none; outline:none }
+.tag-token { overflow-wrap:anywhere; text-align:left }
+.tag-suggest { max-height:94px; overflow:auto; scrollbar-width:thin }
+.preview-modal .tag-editor { flex:none; margin-top:10px }
+.preview-modal .preview-text { flex:none; height:clamp(84px,calc(100vh - 340px),270px) }
+.app .tag-summary { display:inline-flex; max-width:140px; gap:6px; vertical-align:bottom }
+.tag-summary button { color:var(--accent-ink); font-size:11px; padding:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.tag-summary button:hover { text-decoration:underline }
+.tree-header input:focus-visible { outline-offset:0 }
+.tree-shortcuts { gap:4px }
+.tree-shortcuts button { white-space:nowrap }
+@media(max-width:900px) {
+  .app:not(.docked) .boards { gap:0; flex:1 0 212px }
+  .app:not(.docked) .board-tab { font-size:12px; gap:4px; padding-inline:6px }
+  .app:not(.docked) .history-tab svg { display:none }
+}
+@media(max-height:350px) {
+  .group-panel { padding:6px }
+  .tree-shortcuts { padding:3px 0 }
+  .tree-name { height:29px }
+}

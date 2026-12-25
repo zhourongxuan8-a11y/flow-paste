@@ -472,7 +472,13 @@ function trayMenu() {
 async function state() {
   const shortcut = shortcuts.status();
   const [stats,boards] = await Promise.all([store.call("stats"),store.call("boards")]);
-  return { quickRegistered, paused, bridgeReady: bridge.ready, warning: warning || shortcut.error, shortcut, settings, stats, boards };
+  const tagGroups = boards.filter(b=>b.scope==="tag");
+  const compare = new Intl.Collator("zh-CN",{numeric:true}).compare;
+  tagGroups.sort((a,b)=>compare(a.name,b.name));
+  stats.tags = tagGroups.map(b=>b.name);
+  return { folders:boards.filter(b=>b.scope==="library"), tagGroups,
+    quickRegistered, paused, bridgeReady: bridge.ready, warning: warning || shortcut.error,
+    shortcut, settings, stats, boards:boards.filter(b=>b.scope==="favorite") };
 }
 function panelBounds(target, current = false) {
   const display = target?.workArea ? target : current ? electron.screen.getDisplayMatching(window.getBounds()) : target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
@@ -721,7 +727,7 @@ function validateQuery(value) {
   if (q.boardId !== void 0) string(q.boardId, 100);
   if (q.type && !["text", "link", "image"].includes(q.type)) throw new Error("类型无效");
   for (const key of ["since", "offset", "limit"]) if (q[key] !== void 0 && (!Number.isFinite(q[key]) || q[key] < 0)) throw new Error("查询范围无效");
-  return { summary:true,frequent:!!settings.frequent,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), tag:string(q.tag||"",24), search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
+  return { summary:true,frequent:!!settings.frequent,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), tag:string(q.tag||"",240), tagged:!!q.tagged, untagged:!!q.untagged, unfiled:!!q.unfiled, favorites:!!q.favorites, search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
 }
 let settingsWrites = Promise.resolve();
 async function saveSettings(patch) {
@@ -896,7 +902,7 @@ function setupIPC() {
       case "update": {
         const p = args[1];
         if (!p || typeof p !== "object") throw new Error("编辑内容无效");
-        await store.call("update", string(args[0], 100), { ...p.title !== void 0 ? { title: string(p.title, 160) } : {}, ...p.text !== void 0 ? { text: string(p.text, 10 * 1024 * 1024) } : {} });
+        await store.call("update", string(args[0], 100), { ...p.tags !== undefined ? {tags:p.tags} : {}, ...p.title !== void 0 ? { title: string(p.title, 160) } : {}, ...p.text !== void 0 ? { text: string(p.text, 10 * 1024 * 1024) } : {} });
         break;
       }
       case "remove":
@@ -905,9 +911,9 @@ function setupIPC() {
       case "boardSave": {
         const b = args[0];
         if (!b || typeof b !== "object") throw new Error("分组无效");
-        const name = string(b.name, 40).trim(), color = string(b.color, 7);
+        const name = string(b.name, 240).trim(), color = string(b.color, 7);
         if (!name || !/^#[\da-f]{6}$/i.test(color)) throw new Error("请输入名称并选择颜色");
-        await store.call("boardSave", { id: b.id ? string(b.id, 100) : void 0, name, color });
+        await store.call("boardSave", { scope:b.scope, from:b.from ? string(b.from,240) : undefined, deleting:!!b.deleting, id: b.id ? string(b.id, 100) : void 0, name, color });
         break;
       }
       case "boardDelete":

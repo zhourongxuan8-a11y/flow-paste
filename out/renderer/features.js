@@ -1,3 +1,4 @@
+import {groups} from "./groups.js";
 export function features(R, api) {
   const { createElement: h, useState: use, useEffect: effect, useRef: ref } = R;
   const btn = (text, onClick, className = "secondary-button", props = {}) =>
@@ -231,7 +232,9 @@ export function features(R, api) {
       ),
     );
   }
+  const {Tree}=groups(R,api);
   function Favorite({ app, clip, ids, done }) {
+    const [query,search]=use("");
     const [error, warn] = use("");
     async function pick(b) {
       const value = ids.length > 1 || !clip.boardIds.includes(b.id);
@@ -246,12 +249,8 @@ export function features(R, api) {
       "div",
       { className: "tool-form" },
       h("h2", null, "收藏分组"),
-      ...app.boards.map((b, i) =>
-        btn((clip.boardIds.includes(b.id) ? "✓  " : "") + b.name, () => pick(b), "new-item", {
-          autoFocus: i === 0,
-          key: b.id,
-        }),
-      ),
+      h("input",{className:"tree-search",type:"search",autoFocus:true,placeholder:"搜索收藏分组",value:query,onChange:e=>search(e.target.value)}),
+      h(Tree,{items:app.boards,scope:"favorite",checked:clip.boardIds,onPick:pick,search:query}),
       !app.boards.length && h("small", null, "先用 ＋ 新建收藏分组"),
       error,
     );

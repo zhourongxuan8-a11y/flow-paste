@@ -10,6 +10,8 @@
   "out/main/backup.js": true,
   "out/main/chunks/selftest-BcnHpp9S.js": true,
   "out/main/chunks/types-BLuK7iaR.js": true,
+  "out/main/groups.js": true,
+  "out/renderer/groups.js": true,
   "out/main/database.js": true,
   "out/main/desktop.js": true,
   "out/main/extras.js": true,

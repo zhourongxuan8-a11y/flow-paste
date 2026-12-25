@@ -52,7 +52,7 @@ function stream(fd) {
   };
 }
 
-module.exports = ({ db, root, insert, settings, library }) => {
+module.exports = ({ db, root, insert, settings, library, groups }) => {
   const imagePath = name => {
     check(/^[a-f0-9-]+(?:-thumb)?\.png$/.test(name));
     return path.join(root, "images", name);
@@ -102,22 +102,27 @@ module.exports = ({ db, root, insert, settings, library }) => {
         const boards = JSON.parse(input.get(16 * 1024 ** 2));
         check(Array.isArray(boards));
         const map = new Map(), used = new Set();
-        const findBoard = db.prepare("SELECT id FROM boards WHERE id=? OR name=? ORDER BY id=? DESC,position,id");
-        const addBoard = db.prepare("INSERT INTO boards VALUES(?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM boards))");
+        const findBoard = db.prepare("SELECT id FROM boards WHERE scope=? AND (id=? OR name=?) ORDER BY id=? DESC,position,id");
+        const addBoard = db.prepare("INSERT INTO boards VALUES(?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM boards),?)");
         let addedBoards = 0;
+        const scopes = new Map();
         for (const b of boards) {
+          const scope = b.scope ?? "favorite";
+          check(["favorite","library","tag"].includes(scope));
+          scopes.set(b.id,scope);
           check(typeof b.id === "string" && /^[a-f0-9-]{36}$/.test(b.id) && !map.has(b.id)
-            && typeof b.name === "string" && b.name.trim() && b.name.length <= 40
+            && typeof b.name === "string" && b.name.trim() && b.name.length <= 240 && !b.name.includes("\0")
             && typeof b.color === "string" && /^#[a-f0-9]{6}$/i.test(b.color));
-          let id = findBoard.all(b.id, b.name, b.id).find(row => !used.has(row.id))?.id;
+          let id = findBoard.all(scope,b.id, b.name, b.id).find(row => !used.has(row.id))?.id;
           if (!id) {
             id = randomUUID();
-            addBoard.run(id, b.name, b.color);
+            addBoard.run(id, b.name, b.color, scope);
             addedBoards++;
           }
           map.set(b.id, id);
           used.add(id);
         }
+        groups.parents();
         const find = db.prepare("SELECT id FROM clips WHERE hash=?");
         const pin = db.prepare("INSERT OR IGNORE INTO pins VALUES(?,?)");
         const { maxBytes, retentionDays } = settings();
@@ -157,7 +162,14 @@ module.exports = ({ db, root, insert, settings, library }) => {
             insert.run({ ...c, id, sourcePath:"", bytes, image:names[0] || "", thumb:names[1] || "" });
             count++;
           }
-          for (const board of c.boards) pins += pin.run(id, map.get(board)).changes;
+          for (const board of c.boards) {
+            check(scopes.get(board)!=="tag");
+            if (scopes.get(board)==="library") {
+              check(["phrase","profile"].includes(c.meta?.kind));
+              if (db.prepare("SELECT 1 FROM pins JOIN boards ON boardId=boards.id WHERE clipId=? AND scope='library'").get(id)) continue;
+            }
+            pins += pin.run(id, map.get(board)).changes;
+          }
           library.restore(c,id,map,!!match);
         }
         input.verify();

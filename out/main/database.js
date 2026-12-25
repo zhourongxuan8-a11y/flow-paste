@@ -73,13 +73,14 @@ function cleanup(sweepImages = true) {
 const columns = ["id", "type", "title", "text", "html", "rtf", "image", "thumb", "width", "height", "source", "sourcePath", "copiedAt", "createdAt", "hash", "bytes"];
 const insert = db.prepare(`INSERT INTO clips(${columns.join(",")}) VALUES(${columns.map((c) => "@" + c).join(",")})`);
 const extra={};
-const library = require("./library.js")(db,insert,settings,extra,root);
+const groups = require("./groups.js").groups(db);
+const library = require("./library.js")(db,insert,settings,extra,root,groups);
 Object.assign(extra,require("./extras.js")(db,settings,imagesGC));
 const methods = {
   note:extra.note, used:extra.used, star:extra.star, undo:extra.undo,
   ocrNext:extra.ocrNext,ocrText:extra.ocrText,ocrSave:extra.ocrSave,
   librarySave:library.save, arrange:library.arrange, triggers:library.triggers,
-  ...require("./backup.js")({ db, root, insert, settings, library }),
+  ...require("./backup.js")({ db, root, insert, settings, library, groups }),
   settings,
   saveSettings(patch) {
     db.transaction(() => {
@@ -92,15 +93,19 @@ const methods = {
     const conditions = [], args = [];
     if(q.library) conditions.push("id IN (SELECT clipId FROM details WHERE kind!='clip')");
     if(q.tag){
-      conditions.push("id IN (SELECT d.clipId FROM details d,json_each(d.tags) j WHERE j.value=?)");
-      args.push(q.tag);
+      conditions.push("id IN (SELECT d.clipId FROM details d,json_each(d.tags) j WHERE j.value=? OR instr(j.value,?||'/')=1)");
+      args.push(q.tag,q.tag);
     }
+    if(q.tagged) conditions.push("id IN (SELECT clipId FROM details WHERE tags!='[]')");
+    if(q.untagged) conditions.push("id NOT IN (SELECT clipId FROM details WHERE tags!='[]')");
+    if(q.unfiled) conditions.push("id NOT IN (SELECT clipId FROM pins JOIN boards ON boards.id=pins.boardId WHERE scope='library')");
+    if(q.favorites) conditions.push("id IN (SELECT clipId FROM pins JOIN boards ON boards.id=pins.boardId WHERE scope='favorite')");
     if(q.category){
       conditions.push("category(type,substr(text,1,2048))=?");
       args.push(q.category);
     }
     if (q.search?.trim()) {
-      const term = "%" + q.search.trim().replace(/[!%_]/g, "!$&") + "%";
+      const term = "%" + q.search.trim().replace(/^[#＃](?=.)/,"").replaceAll("／","/").replace(/[!%_]/g, "!$&") + "%";
       conditions.push("(text LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!' OR source LIKE ? ESCAPE '!' OR id IN (SELECT clipId FROM details WHERE tags LIKE ? ESCAPE '!' OR triggerKey LIKE ? ESCAPE '!'))");
       args.push(term, term, term, term, term);
       const match=conditions.pop();
@@ -126,16 +131,16 @@ const methods = {
       args.push(q.since);
     }
     if (q.boardId) {
-      conditions.push("id IN (SELECT clipId FROM pins WHERE boardId=?)");
+      conditions.push("id IN (SELECT p.clipId FROM boards parent JOIN boards b ON b.scope=parent.scope AND (b.id=parent.id OR instr(b.name,parent.name||'/')=1) JOIN pins p ON p.boardId=b.id WHERE parent.id=?)");
       args.push(q.boardId);
     }
     const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
     const total = q.quick ? 0 : db.prepare(`SELECT COUNT(*) AS count FROM clips ${where}`).get(...args).count;
     const join = q.boardId ? "LEFT JOIN layout l ON l.clipId=clips.id AND l.boardId=?" : "";
     const frequent=q.frequent ? "coalesce((SELECT uses FROM extras WHERE extras.id=clips.id),0) DESC," : "";
-    const order = q.boardId ? "coalesce(l.top,0) DESC,"+frequent+"l.rank IS NULL,l.rank," : (db.prepare("SELECT 1 FROM extras WHERE star=1 LIMIT 1").get()?"coalesce((SELECT star FROM extras WHERE extras.id=clips.id),0) DESC,":"")+frequent;
+    const order = q.boardId ? "coalesce(l.top,(SELECT star FROM extras WHERE extras.id=clips.id AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id AND boardId=?)),0) DESC,"+frequent+"l.rank IS NULL,l.rank," : (db.prepare("SELECT 1 FROM extras WHERE star=1 LIMIT 1").get()?"coalesce((SELECT star FROM extras WHERE extras.id=clips.id),0) DESC,":"")+frequent;
     const fields = !q.summary&&!q.quick?"clips.*":q.quick ? "id,title,type,source" : "id,type,title,text,thumb,image,width,height,source,copiedAt,bytes,html!='' html,rtf!='' rtf";
-    const items = db.prepare("SELECT "+fields+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+order+"copiedAt DESC,id DESC LIMIT ? OFFSET ?").all(...(q.boardId?[q.boardId]:[]),...args, Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    const items = db.prepare("SELECT "+fields+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+order+"copiedAt DESC,id DESC LIMIT ? OFFSET ?").all(...(q.boardId?[q.boardId,q.boardId]:[]),...args, Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
     if(q.quick) return {total:items.length,items};
     if (items.length) {
       const rowsById = new Map(items.map(row => {row.boardIds = [];return [row.id,row]}));
@@ -179,28 +184,22 @@ const methods = {
       const collision = db.prepare("SELECT id FROM clips WHERE hash=? AND id!=?").get(clip.hash, id);
       if (collision) throw new Error("相同内容已存在，请使用已有记录");
     }
-    db.prepare("UPDATE clips SET title=@title,text=@text,html=@html,rtf=@rtf,type=@type,hash=@hash,bytes=@bytes WHERE id=@id").run(clip);
+    db.transaction(() => {
+      if (patch.tags !== undefined) library.set(id,{...clip,tags:patch.tags});
+      db.prepare("UPDATE clips SET title=@title,text=@text,html=@html,rtf=@rtf,type=@type,hash=@hash,bytes=@bytes WHERE id=@id").run(clip);
+    })();
     if (patch.text !== void 0) cleanup(false);
   },
   remove:extra.remove,
-  boards() {
-    return db.prepare("SELECT boards.*,COUNT(pins.clipId) AS count FROM boards LEFT JOIN pins ON pins.boardId=boards.id GROUP BY boards.id ORDER BY position,id").all();
-  },
-  boardSave(board) {
-    if (board.id) db.prepare("UPDATE boards SET name=?,color=? WHERE id=?").run(board.name.trim(), board.color, board.id);
-    else db.prepare("INSERT INTO boards VALUES(?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM boards))").run(node_crypto.randomUUID(), board.name.trim(), board.color);
-  },
+  boards: groups.boards,
+  boardSave: groups.save,
+  boardMove: groups.move,
   boardDelete(id) {
-    db.prepare("DELETE FROM boards WHERE id=?").run(id);
-  },
-  boardMove(id, dir) {
-    const boards = methods.boards();
-    const from = boards.findIndex((b) => b.id === id), to = from + Math.sign(dir);
-    if (from < 0 || to < 0 || to >= boards.length) return;
-    [boards[from], boards[to]] = [boards[to], boards[from]];
-    db.transaction(() => boards.forEach((b, i) => db.prepare("UPDATE boards SET position=? WHERE id=?").run(i, b.id)))();
+    const b = db.prepare("SELECT * FROM boards WHERE id=?").get(id);
+    if (b) groups.save({...b, deleting:true});
   },
   pin(ids, board, value) {
+    if (db.prepare("SELECT scope FROM boards WHERE id=?").get(board)?.scope !== "favorite") throw Error("请选择收藏分组");
     db.transaction(() => {
       for (const id of ids) {
         if (value) db.prepare("INSERT OR IGNORE INTO pins VALUES(?,?)").run(id, board);
@@ -209,7 +208,7 @@ const methods = {
     })();
   },
   stats() {
-    return { tags:library.tags(), ...db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM clips").get(), sources: db.prepare("SELECT DISTINCT source FROM clips ORDER BY source").all().map((c) => c.source) };
+    return { ...db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM clips").get(), sources: db.prepare("SELECT DISTINCT source FROM clips ORDER BY source").all().map((c) => c.source) };
   },
   clearHistory() {
     extra.discard();

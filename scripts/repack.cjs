@@ -61,7 +61,7 @@ manifest.files.node_modules.files = {'better-sqlite3': sqlite};
 delete sqlite.unpacked;
 delete manifest.files.node_modules.unpacked;
 for(const file of fs.readdirSync(path.join(root,'out/main')).filter(f=>f.endsWith('.js'))) manifest.files.out.files.main.files[file]={offset:'0'};
-for(const file of ['themes.js','themes.css','courier.png','orbit.png','motion.js','motion.css','tools.js','features.js','features.css','float.js','float.html'])manifest.files.out.files.renderer.files[file]={offset:'0'};
+for(const file of ['groups.js','themes.js','themes.css','courier.png','orbit.png','motion.js','motion.css','tools.js','features.js','features.css','float.js','float.html'])manifest.files.out.files.renderer.files[file]={offset:'0'};
 collect(manifest.files);
 entries.sort((a, b) => Number(a.entry.offset) - Number(b.entry.offset));
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));

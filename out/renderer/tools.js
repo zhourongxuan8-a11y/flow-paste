@@ -1,6 +1,8 @@
 // No second React runtime. Use the instance already bundled with the panel.
+import {groups,initialTags,readTags} from "./groups.js";
 export function createTools(React, api) {
   const { createElement: h, useState: state, useEffect: effect, useRef: ref } = React;
+  const {Tags,Folder} = groups(React,api);
   const button = (text, onClick, cls = "secondary-button", props = {}) =>
     h("button", { type: "button", className: cls, onClick, ...props }, text);
   const field = (label, value, change, props = {}) =>
@@ -26,10 +28,11 @@ export function createTools(React, api) {
       key === "光标" ? "{{光标}}" : Object.hasOwn(defaults, key) ? defaults[key] : values.get(key) || "",
     );
   }
-  function Editor({ clip = {}, kind, board, app, done, close }) {
+  function Editor({ clip = {}, kind, board, folder, tag, app, done, close }) {
     const [title, setTitle] = state(clip.title || ""),
       [body, setBody] = state(clip.text || "");
-    const [tags, setTags] = state((clip.tags || []).join("，")),
+    const [place,setPlace] = state(clip.id ? app.folders.find(b=>clip.boardIds?.includes(b.id))?.name || "" : folder);
+    const [tags, setTags] = state(initialTags(clip.tags ?? (tag ? [tag] : []))),
       [key, setKey] = state(clip.trigger || "");
     const [fields, setFields] = state(clip.fields?.length ? clip.fields : [{ name: "", value: "" }]);
     const [target, setTarget] = state(board || ""),
@@ -47,16 +50,6 @@ export function createTools(React, api) {
         if(url)setPicture(url);
       }catch(e){setIssue(e.message.split("Error: ").pop())}
     }
-    const list = () => [
-      ...new Set(
-        tags
-          .split(/[,，\n]/)
-          .map((x) => x.trim())
-          .filter(Boolean),
-      ),
-    ];
-    const toggle = (t) =>
-      setTags((list().includes(t) ? list().filter((x) => x !== t) : [...list(), t]).join("，"));
     const save = async () => {
       if (busy) return;
       setBusy(true);
@@ -67,7 +60,8 @@ export function createTools(React, api) {
           title,
           text: body,
           picture: canAttach ? picture : undefined,
-          tags: list(),
+          tags: readTags(tags),
+          folder: kind==="clip" ? undefined : place.trim(),
           fields,
           trigger: phrase && !preview ? key : "",
           boardId: target,
@@ -84,7 +78,7 @@ export function createTools(React, api) {
       {
         className: "tool-form",
         onKeyDown: (e) => {
-          if (e.ctrlKey && e.key === "Enter") save();
+          if (e.ctrlKey && e.key === "Enter" && !e.nativeEvent.isComposing) save();
         },
       },
       h(
@@ -142,18 +136,8 @@ export function createTools(React, api) {
           }),
           hint("字段按普通文本保存在本机和备份中，请勿填写密码。"),
         ),
-      field("标签", tags, setTags, {
-        placeholder: "用逗号分隔，例如 工作，常用",
-        autoFocus: kind === "clip",
-      }),
-      app.stats.tags?.length > 0 &&
-        h(
-          "div",
-          { className: "tag-list" },
-          app.stats.tags.map((t) =>
-            button(t, () => toggle(t), list().includes(t) ? "chip active" : "chip", { key: t }),
-          ),
-        ),
+      kind !== "clip" && h(Folder,{value:place,change:setPlace,options:app.folders}),
+      h(Tags,{value:tags,change:setTags,options:app.stats.tags,autoFocus:kind==="clip"}),
       kind !== "clip" &&
         app.boards.length > 0 &&
         h(

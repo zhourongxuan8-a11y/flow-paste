@@ -13,8 +13,7 @@ function classify(type, text) {
 }
 function validate(m) {
   if (!m || !["clip","phrase","profile"].includes(m.kind)) throw Error("无效的卡片类型");
-  const tags = [...new Set(m.tags.map(t=>t.trim()).filter(Boolean))];
-  if (tags.length>20 || tags.some(t=>t.length>24 || /[,，\r\n]/.test(t))) throw Error("每张卡片最多 20 个标签，每个不超过 24 字");
+  const tags = require("./groups.js").validateTags(m.tags);
   const trigger = (m.trigger || "").trim().toLowerCase();
   if (trigger && (m.kind!=="phrase" || !/^;[a-z0-9]{1,24}$/.test(trigger))) throw Error("缩写请用英文分号加字母或数字，例如 ;dz");
   const fields = m.kind==="profile" ? m.fields.map(f=>({name:f.name.trim(), value:f.value.trim()})) : [];
@@ -22,7 +21,7 @@ function validate(m) {
   return {kind:m.kind, tags, trigger, fields};
 }
 
-module.exports = function library(db, insert, settings, extra, root) {
+module.exports = function library(db, insert, settings, extra, root, groups) {
   const fs=require("node:fs"), path=require("node:path");
   const folder=path.join(root,"images");
   db.exec("CREATE TABLE IF NOT EXISTS details(clipId TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, kind TEXT NOT NULL,tags TEXT NOT NULL,triggerKey TEXT NOT NULL,fields TEXT NOT NULL);"+
@@ -90,6 +89,8 @@ module.exports = function library(db, insert, settings, extra, root) {
       if(png && (meta.trigger || result.includes("{{光标}}")))throw Error("图文常用语不支持缩写和光标定位");
       if(meta.trigger&&(result.length>10000||/\{\{[^{}]+\}\}/.test(result.replace("{{光标}}",""))))throw Error("缩写只支持固定文本、固定引用和一个光标位置");
     }
+    if (m.folder !== undefined) groups.assign(id, m.folder);
+    if(m.boardId && db.prepare("SELECT scope FROM boards WHERE id=?").get(m.boardId)?.scope!=="favorite") throw Error("请选择收藏分组");
     if(m.boardId) db.prepare("INSERT OR IGNORE INTO pins VALUES(?,?)").run(id,m.boardId);
     if(m.picture) for(const [file,data] of [[image,png],[thumb,small]]){
       const dest=path.join(folder,file);
@@ -133,9 +134,8 @@ module.exports = function library(db, insert, settings, extra, root) {
     const meta=new Map(db.prepare("SELECT * FROM details WHERE clipId IN ("+marks+")").all(...items.map(c=>c.id)).map(m=>[m.clipId,m]));
     return items.map(c=>decorate(c,meta.get(c.id)||null));
   }
-  return {save,arrange,decorate,decoratePage,
+  return {save,set,arrange,decorate,decoratePage,
     triggers:()=>db.prepare("SELECT triggerKey AS key,text FROM details JOIN clips ON clips.id=details.clipId WHERE triggerKey<>\x27\x27").all().flatMap(row=>{try{const text=extra.resolve(row.text);return text.length<=10000&&!/\{\{[^{}]+\}\}/.test(text.replace("{{光标}}",""))?[{key:row.key,text}]:[]}catch{return []}}),
-    tags:()=>db.prepare("SELECT DISTINCT j.value AS tag FROM details d,json_each(d.tags) j ORDER BY tag").all().map(r=>r.tag),
     exportMeta(c){
       const m=decorate(c);
       return {...extra.extra.get(c.id),kind:m.kind,tags:m.tags,fields:m.fields,trigger:m.trigger,layout:positions.all(c.id)};

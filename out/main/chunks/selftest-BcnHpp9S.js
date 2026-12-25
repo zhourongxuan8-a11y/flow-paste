@@ -43,6 +43,96 @@ function landscape() {
   return electron.nativeImage.createFromBitmap(pixels, { width: w, height: h });
 }
 async function selfTest(c) {
+  if(process.argv.includes("--groups-only")){
+    const out=process.env.PASTE_TEST_OUTPUT;
+    const run=script=>c.window.webContents.executeJavaScript(script).catch(e=>{throw Error(script+" "+e.message)});
+    const click=selector=>run("document.querySelector("+JSON.stringify(selector)+").click()");
+    const screenshot=async name=>{
+      await wait(350);
+      const image=await c.window.webContents.capturePage();
+      node_fs.writeFileSync(node_path.join(out,name+".png"),image.resize({width:c.window.getSize()[0]}).toPNG());
+    };
+    const fill=(selector,text)=>run("((el,value)=>{el.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector("+JSON.stringify(selector)+"),"+JSON.stringify(text)+")");
+    const key=key=>run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:"+JSON.stringify(key)+",bubbles:true}))");
+    const ready=selector=>until(()=>run("!!document.querySelector("+JSON.stringify(selector)+")"));
+    await c.setSettings({panelPosition:"right",theme:"dark",hoverPreview:false});
+    c.window.setResizable(true);
+    for(const name of ["项目/春季发布/邀约","项目/春季发布/回访","项目/秋季发布","资料","读书笔记"])
+      await c.store.call("boardSave",{name,color:"#cb936b"});
+    const sample=makeClip("会议安排\n周五三点，在会议室见。");
+    await c.store.call("add",sample);
+    await c.store.call("librarySave",{kind:"phrase",title:"确认时间",text:"请问周五下午方便吗？",folder:"沟通/会议/邀约",tags:["项目/春季发布/邀约","待跟进","沟通/会议"]});
+    c.notify("data");
+    await c.showPanel();
+    c.window.setSize(400,780);
+    await ready(".clip-card");
+    await click(".board-tab:nth-child(4)");
+    await ready(".tree-name[title=项目]");
+    await click(".tree-name[title=项目]");
+    await ready(".tree-name[title='项目/春季发布']");
+    await click(".tree-name[title='项目/春季发布']");
+    await ready(".tree-name[title='项目/春季发布/邀约']");
+    await screenshot("tags");
+    await click(".tree-name[title='项目/春季发布/邀约']");
+    await until(()=>run("document.querySelector('.section-label')?.textContent==='#项目/春季发布/邀约'"));
+    await click(".board-tab:first-child");
+    await ready("article[data-clip-id='"+sample.id+"']");
+    await run("document.querySelector('article[data-clip-id=\""+sample.id+"\"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))");
+    await ready(".context-menu");
+    await run("[...document.querySelectorAll('.context-menu button')].find(x=>x.textContent.includes('预览与编辑')).click()");
+    await ready(".tag-box input");
+    await fill(".tag-box input","#日程/会议 #工作");
+    await key("Enter");
+    await screenshot("preview");
+    await click(".preview-modal .secondary-button");
+    await until(async()=> (await c.store.call("get",sample.id)).tags.length===2);
+    await wait(300);
+    await click(".board-tab:nth-child(2)");
+    await ready(".tree-name[title=沟通]");
+    await click(".tree-name[title=沟通]");
+    await click(".tree-name[title='沟通/会议']");
+    await click(".tree-name[title='沟通/会议/邀约']");
+    await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'n',ctrlKey:true,bubbles:true}))");
+    await ready("input[aria-label=常用分类]");
+    assert.equal(await run("document.querySelector('input[aria-label=常用分类]').value"),"沟通/会议/邀约");
+    await fill(".tool-field input","发送提醒");
+    await fill(".tool-field textarea","请查收明天的会议安排。");
+    await fill(".tag-box input","#项目/春季发布/提醒 #会议");
+    await key("Enter");
+    await screenshot("new");
+    await click(".tool-actions .primary-button");
+    await until(async()=> (await c.store.call("query",{tag:"项目",library:true})).total===2);
+    await wait(300);
+    await c.setSettings({panelPosition:"bottom",theme:"light"});
+    c.window.setSize(660,260);
+    await wait(500);
+    await click(".board-tab:nth-child(3)");
+    await ready(".tree-name[title=项目]");
+    await click(".tree-name[title=项目]");
+    await screenshot("small");
+    assert(await run("document.querySelector('.group-panel').getBoundingClientRect().bottom<=innerHeight && document.querySelector('.boards').scrollWidth<=document.querySelector('.boards').clientWidth+1"));
+    await click(".tree-more[aria-label='管理项目']");
+    await ready(".tree-options");
+    await click(".tree-options button:first-child");
+    await ready(".modal form input");
+    assert.equal(await run("document.querySelector('.modal form input').value"),"项目/");
+    await fill(".modal form input","项目/冬季发布/策划");
+    await click(".modal form .primary-button");
+    await until(()=>run("document.querySelector('.section-label')?.textContent==='项目/冬季发布/策划'"));
+    await wait(350);
+    await click(".board-tab:nth-child(4)");
+    await ready(".tree-header input");
+    await fill(".tree-header input","春季发布");
+    await ready(".tree-more[aria-label='管理项目/春季发布']");
+    await click(".tree-more[aria-label='管理项目/春季发布']");
+    await ready(".tree-options");
+    await click(".tree-options button:nth-child(2)");
+    await ready(".modal form input");
+    await fill(".modal form input","#活动/春季");
+    await click(".modal form .primary-button");
+    await until(async()=> (await c.store.call("query",{tag:"活动/春季"})).total===2);
+    return;
+  }
   if(process.argv.includes("--views-only")){
     const out=process.env.PASTE_TEST_OUTPUT;
     const run=s=>c.window.webContents.executeJavaScript(s);
@@ -125,7 +215,7 @@ async function selfTest(c) {
     await c.store.call("add",makeClip("会议安排\n周五下午三点，会议室见。"));
     c.notify("data");
     await c.showPanel();
-    await until(()=>run("document.querySelectorAll('.board-tab').length>=5"));
+    await until(()=>run("document.querySelectorAll('.board-tab').length===4"));
     for(const width of [400,480]){
       c.window.setSize(width,760);
       await wait(500);

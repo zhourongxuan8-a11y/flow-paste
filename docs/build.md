@@ -2,7 +2,7 @@
 
 使用 Windows x64、Node.js 24 和 [1.2.0 安装包](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.2.0) 中的 Electron 45 运行时。旧安装包 SHA-256 为 `58B82312F1FE5ABDD3B2451952FF5C1C0062396970F5EDF2A66000F7BD4A3E9B`。
 
-用 7-Zip 解出安装器中的 `app-64.7z`，再解到 `work/runtime`。若 7-Zip 已直接列出应用文件，直接解到该目录。确认能看到 `work/runtime/Flow Paste Local.exe` 和 `work/runtime/resources/app.asar`。脚本读取 1.2.0 的目录结构，精简后的新版不能作为输入。
+用 7-Zip 解出安装器中的 `app-64.7z`，再解到 `work/runtime`。若 7-Zip 已直接列出应用文件，直接解到该目录。确认能看到 `work/runtime/Flow Paste Local.exe` 和 `work/runtime/resources/app.asar`。也可使用 1.9.0 运行时，入口为 Flow Paste.exe。测试前另用 asar extract 解出 resources/app.asar，并将 NODE_PATH 指向解出目录中的 node_modules。
 
 在仓库根目录运行 PowerShell。输出目录 `work/staged` 应为新目录。
 
@@ -15,7 +15,7 @@ Remove-Item Env:NODE_PATH
 node scripts/repack.cjs work/runtime work/staged
 npm install --prefix work/tools --no-save rcedit@4.0.1 electron-builder@26.0.12
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-& 'work/tools/node_modules/rcedit/bin/rcedit-x64.exe' 'work/staged/Flow Paste.exe' --set-file-version $version --set-product-version  --set-version-string ProductName 'Flow Paste' --set-version-string FileDescription 'Flow Paste' --set-version-string OriginalFilename 'Flow Paste.exe' --set-version-string InternalName 'Flow Paste'
+& 'work/tools/node_modules/rcedit/bin/rcedit-x64.exe' 'work/staged/Flow Paste.exe' --set-file-version $version --set-product-version $version --set-version-string ProductName 'Flow Paste' --set-version-string FileDescription 'Flow Paste' --set-version-string OriginalFilename 'Flow Paste.exe' --set-version-string InternalName 'Flow Paste'
 $runtime = (Resolve-Path work/staged).Path
 & 'work/tools/node_modules/.bin/electron-builder.cmd' --projectDir installer --win nsis --x64 --prepackaged $runtime --publish never
 Get-FileHash release/*Setup.exe
@@ -24,6 +24,8 @@ Get-FileHash release/*Setup.exe
 发版时同步更新根目录和 installer 中的版本、安装包文件名与设置页版本。安装包使用相同的应用标识和卸载标识，以便原地升级。
 
 ## 验证
+
+在测试环境设置 PASTE_TEST_OUTPUT 为新的截图目录。运行打包后的程序并传入 --self-test --groups-only，检查三级展开、搜索、历史打标签、常用语分类、创建下级和整支移动。--self-test --views-only 检查三种视图，--self-test --sidebar-only 检查侧栏。每次自测都使用独立的临时数据目录。
 
 备份测试在临时目录创建两套 SQLite 数据，涵盖图片、富文本、多分组、过期、去重、损坏和容量不足。使用测试账户验证底部与右侧切换、滚动、快捷键、登录启动和跨应用粘贴。解包后逐文件核对 SHA-256，发布时只上传安装器，排除个人数据、备份和构建日志。
 
