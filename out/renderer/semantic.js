@@ -6,9 +6,16 @@ export function semanticTools(React,api) {
     const [chosen,choose]=state("");
     const [result,set]=state({});
     const [revision,refresh]=state(0);
-    const prefix=active && raw.match(/^\s*(中文|英语|英文|葡语|葡萄牙语|西语|西班牙语)(?:\s+|[：:]\s*)/);
+    const prefix=active && raw.match(/^\s*(中文|英语|英文|葡语|葡萄牙语|西语|西班牙语)(?:\s*[：:＋+]\s*|\s+)/);
     const language=active?(prefix?prefixes[prefix[1]]:chosen):"";
-    const search=prefix?raw.slice(prefix[0].length):raw;
+    const term=prefix?raw.slice(prefix[0].length):raw;
+    // A single #term retains the usual substring search. Two paths narrow by intersection.
+    const typedTags=React.useMemo(()=>{
+      if(!active || !/^[#＃][^\s#＃]+(?:\s+[#＃][^\s#＃]+)+$/u.test(term.trim()))return null;
+      const paths=term.trim().split(/\s+/).map(t=>t.slice(1).replaceAll("／","/"));
+      return paths.every(t=>t.length<=240)?[...new Set([...(scope.tags||[]),...paths])]:null;
+    },[active,term,scope.tags]);
+    const search=typedTags?"":term;
     const run=active && enabled && !!search.trim();
     const key=run?JSON.stringify([scope,language,search,revision]):"";
     effect(()=>{
@@ -31,11 +38,11 @@ export function semanticTools(React,api) {
     const info=!run?"":key!==result.key?"语义搜索中…":result.info || "";
     const select=active && h("select",{
       className:"semantic-language",value:language,"aria-label":"筛选内容语言",
-      title:"按正文语言筛选常用内容，也可输入「葡语 询问报价」",
+      title:"按正文语言筛选常用内容，也可输入「葡语＋催稿」",
       onKeyDown:e=>e.stopPropagation(),
-      onChange:e=>{choose(e.target.value);if(prefix)change(search);focus()}
+      onChange:e=>{choose(e.target.value);if(prefix)change(term);focus()}
     },languages.map(([id,name])=>h("option",{key:id,value:id},name)));
-    return {search,language,ids,info,select,reset:()=>choose("")};
+    return {search,language,typedTags,ids,info,select,reset:()=>choose("")};
   }
   function Settings({enabled}){
     const [expanded,expand]=state(false),panel=React.useRef(null);

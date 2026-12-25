@@ -179,8 +179,9 @@ const methods = {
     const frequent=q.frequent ? "coalesce((SELECT uses FROM extras WHERE extras.id=clips.id),0) DESC," : "";
     const order = q.library && ["recent","frequent"].includes(q.usage)?
       (q.usage==="recent"?"(SELECT lastUsed FROM extras WHERE id=clips.id) DESC,":"(SELECT uses FROM extras WHERE id=clips.id) DESC,"):q.boardId ? "coalesce(l.top,(SELECT star FROM extras WHERE extras.id=clips.id AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id AND boardId=?)),0) DESC,"+frequent+"l.rank IS NULL,l.rank," : (db.prepare("SELECT 1 FROM extras WHERE star=1 LIMIT 1").get()?"coalesce((SELECT star FROM extras WHERE extras.id=clips.id),0) DESC,":"")+frequent;
+    const chronology=q.library && !q.boardId ? "coalesce((SELECT nullif(addedAt,0) FROM extras WHERE id=clips.id),copiedAt)" : "copiedAt";
     const fields = !q.summary&&!q.quick?"clips.*":q.quick ? "id,title,type,source" : "id,type,title,text,thumb,image,width,height,source,copiedAt,bytes,html!='' html,rtf!='' rtf";
-    const items = db.prepare("SELECT "+fields+rankField+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+(rankField?"semanticRank,":"")+order+"copiedAt DESC,id DESC LIMIT ? OFFSET ?").all(...rankArgs,...(q.boardId?[q.boardId]:[]),...args,...(q.boardId?[q.boardId]:[]), Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    const items = db.prepare("SELECT "+fields+rankField+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+(rankField?"semanticRank,":"")+order+chronology+" DESC,id DESC LIMIT ? OFFSET ?").all(...rankArgs,...(q.boardId?[q.boardId]:[]),...args,...(q.boardId?[q.boardId]:[]), Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
     if(q.quick) return {total:items.length,items};
     if (items.length) {
       const rowsById = new Map(items.map(row => {row.boardIds = [];return [row.id,row]}));
@@ -195,17 +196,19 @@ const methods = {
     const row=withPins(db.prepare("SELECT * FROM clips WHERE id=?").get(id));
     return row && extra.enrich([library.decorate(row)])[0];
   },
+  touchDuplicate({hash,copiedAt,source,sourcePath}) {
+    const existing=db.prepare("SELECT id FROM clips WHERE hash=?").get(hash);
+    if(!existing)return null;
+    db.prepare("UPDATE clips SET copiedAt=?,source=?,sourcePath=? WHERE id=?").run(copiedAt,source,sourcePath,existing.id);
+    return {id:existing.id,duplicate:true};
+  },
   add(clip) {
-    const existing = db.prepare("SELECT id FROM clips WHERE hash=?").get(clip.hash);
-    if (existing) {
-      db.prepare("UPDATE clips SET copiedAt=?,source=?,sourcePath=? WHERE id=?").run(clip.copiedAt, clip.source, clip.sourcePath, existing.id);
-      return { id: existing.id, duplicate: true };
-    }
+    const duplicate=methods.touchDuplicate(clip);
+    if(duplicate)return duplicate;
     const s = settings();
     const pinned = db.prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM clips WHERE EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) OR EXISTS(SELECT 1 FROM details WHERE clipId=clips.id AND kind!='clip')").get().bytes;
     if (clip.bytes > s.maxBytes || pinned + clip.bytes > s.maxBytes) throw new Error("常用内容已占满空间或内容过大，请提高空间上限或清理常用");
-    insert.run(clip);
-    cleanup(false);
+    db.transaction(()=>{insert.run(clip);cleanup(false)})();
     return { id: clip.id, duplicate: false };
   },
   update(id, patch) {

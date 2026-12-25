@@ -39,7 +39,9 @@ module.exports = (db, settings, collect) => {
     return result;
   }
   if(!db.pragma("table_info(extras)").some(c=>c.name==="lastUsed"))db.exec("ALTER TABLE extras ADD COLUMN lastUsed INTEGER DEFAULT 0");
-  const extra = db.prepare("SELECT note,uses,star,lastUsed FROM extras WHERE id=?");
+  if(!db.pragma("table_info(extras)").some(c=>c.name==="addedAt"))db.exec("ALTER TABLE extras ADD COLUMN addedAt INTEGER DEFAULT 0");
+  const extra = db.prepare("SELECT note,uses,star,lastUsed,addedAt FROM extras WHERE id=?");
+  const added = db.prepare("INSERT INTO extras(id,addedAt) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET addedAt=excluded.addedAt");
   const put = db.prepare(
     "INSERT INTO extras(id,note,uses,star) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET note=excluded.note,uses=excluded.uses,star=excluded.star",
   );
@@ -54,6 +56,7 @@ module.exports = (db, settings, collect) => {
       Number.isSafeInteger(m.uses) && m.uses >= 0 ? m.uses : old.uses || 0,
       m.star === undefined ? old.star || 0 : Number(!!m.star),
     );
+    if(Number.isSafeInteger(m.addedAt) && m.addedAt>0 && m.addedAt<=8640000000000000)added.run(id,m.addedAt);
     if(Number.isSafeInteger(m.lastUsed) && m.lastUsed>0)db.prepare("UPDATE extras SET lastUsed=? WHERE id=?").run(m.lastUsed,id);
   }
   const index = db.transaction((limit) => {
@@ -120,6 +123,7 @@ module.exports = (db, settings, collect) => {
     resolve,
     meta,
     extra,
+    markAdded:id=>added.run(id,Date.now()),
     discard,
     remove(ids) {
       remove(ids);

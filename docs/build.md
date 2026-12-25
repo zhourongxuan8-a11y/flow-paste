@@ -38,7 +38,7 @@ Get-FileHash release/*Setup.exe
 
 ## 验证
 
-执行 `node scripts/test-library.cjs` 验证迁移、备份、标签和清理。再在测试环境设置 PASTE_TEST_OUTPUT 为新的截图目录。运行打包后的程序并传入 --self-test --groups-only，检查历史与常用切换、星标、快捷键、层级和交叉筛选。--self-test --views-only 检查三种视图，--self-test --sidebar-only 检查侧栏。每次自测都使用独立的临时数据目录。
+执行 `node scripts/test-library.cjs` 验证迁移、备份、标签和清理。再在测试环境设置 PASTE_TEST_OUTPUT 为新的截图目录。运行打包后的程序并传入 `--self-test --journey-only`，通过内存剪贴板验证快速回车、星标、标签、快捷搜索、资料卡和截图去重。这个模式使用临时数据，不向目标应用发送按键。再用 --self-test --groups-only，检查历史与常用切换、星标、快捷键、层级和交叉筛选。--self-test --views-only 检查三种视图，--self-test --sidebar-only 检查侧栏。每次自测都使用独立的临时数据目录。
 
 备份测试在临时目录创建两套 SQLite 数据，涵盖图片、富文本、多分组、过期、去重、损坏和容量不足。使用测试账户验证底部与右侧切换、滚动、快捷键、登录启动和跨应用粘贴。解包后逐文件核对 SHA-256，发布时只上传安装器，排除个人数据、备份和构建日志。
 

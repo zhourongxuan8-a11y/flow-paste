@@ -25,6 +25,12 @@ function tagLinks(tags,pick){
       onDoubleClick:e=>e.stopPropagation(),children:"#"+name.split("/").at(-1)
     },name))});
 }
+function cardExcerpt(item) {
+  const body=item.text.slice(0,2048), first=body.trimStart().split(/\r?\n/,1)[0];
+  if(item.kind==="clip" && item.title===first.slice(0,100))
+    return {heading:first,rest:body.trimStart().slice(first.length).trimStart()};
+  return {heading:item.title,rest:body};
+}
 function keepButton(item,keep) {
   if(item.kind!=="clip")return null;
   const title=(item.saved?"移出常用，保留历史":"加入常用")+" · Ctrl+D";
@@ -65,7 +71,10 @@ function denseItem(S, index, selected, list, use, pick, keep) {
 }
 function Vy() {
   const [tool, openTool] = O.useState(null),
-    [quickMode, setQuickMode] = O.useState(false);
+    [quickMode, setQuickMode] = O.useState(false),
+    [quickSession,startQuick]=O.useReducer(n=>n+1,0);
+  const pendingEnter=O.useRef(null),lastKeep=O.useRef(null);
+  const [deletingIds,setDeletingIds]=O.useState([]);
   const [tags,setTags]=O.useState([]), [usage,setUsage]=O.useState(""),
     [category, setCategory] = O.useState("");
   const quickRef = O.useRef(false),
@@ -148,8 +157,8 @@ function Vy() {
     ),
     smart=Tools.useSemantic(!quickMode && inLibrary,!!m?.settings.semantic,Y,filters,P,()=>H.current?.focus()),
     ya = O.useCallback(
-      () => ({...filters,search:smart.search,language:smart.language,semanticIds:smart.ids}),
-      [filters,smart.search,smart.language,smart.ids],
+      () => ({...filters,tags:smart.typedTags || filters.tags,search:smart.search,language:smart.language,semanticIds:smart.ids}),
+      [filters,smart.typedTags,smart.search,smart.language,smart.ids],
     ),
     live = O.useRef({}),
     changes = O.useRef(),
@@ -206,7 +215,7 @@ function Vy() {
           Ct(retained.length ? retained : items.length ? [items[next].id] : []);
           tt(Math.max(0, Math.floor(offset / step) - 2)*current.rows);
         } catch (e) {
-          if (ticket === at.current) kt(String(e));
+          if (ticket === at.current) {pendingEnter.current=null;kt(String(e))}
         } finally {
           clearTimeout(spin);
           if (ticket === at.current) x(false);
@@ -228,11 +237,13 @@ function Vy() {
     }
     if (restoreFocus.current) {
       restoreFocus.current = false;
+      if(document.activeElement?.matches("input,textarea,select"))return;
       list.querySelector('[data-index="' + Wt + '"]')?.focus({ preventScroll: true });
     }
   }, [p, Wt, ul, side]);
   O.useEffect(() => {
     const ticket = ++at.current;
+    if(quickMode)return;
     const timer = setTimeout(
       () => {
         if (at.current === ticket) xl();
@@ -240,17 +251,18 @@ function Vy() {
       Y ? 28 : 0,
     );
     return () => clearTimeout(timer);
-  }, [xl]),
+  }, [xl,quickMode]),
+    O.useEffect(()=>{Vl()},[Vl]),
     O.useEffect(
       () => (
-        Vl(),
         Yt.onChange((S) => {
           if (S.kind === "panelIdle") document.body.style.opacity = S.message ? "0" : "";
           if (S.kind === "prefs") Vl();
+          if (S.kind === "usage" && !quickRef.current && ["recent","frequent"].includes(ya().usage))xl(true);
           if (S.kind === "memo") {
             clearPeek();
             const { id, note } = S.message;
-            if (ya().search) xl(true);
+            if (ya().search && !quickRef.current) xl(true);
             else d((items) => items.map((c) => (c.id === id ? { ...c, note } : c)));
           }
           if (S.kind === "edgeLeave")
@@ -269,9 +281,11 @@ function Vy() {
                 }
               })
               .catch((e) => zl(e.message));
+          if(S.kind==="show" || S.kind==="mode" || S.kind==="hide")pendingEnter.current=null;
           if (S.kind === "mode") {
             const quick = S.message === "quick";
-            if (quick !== quickRef.current) {
+            if (!quick && quickRef.current) Vl();
+            if (quick || quick !== quickRef.current) {
               if (quick && R.current) savedScroll.current = [R.current.scrollLeft, R.current.scrollTop];
               openTool(null);
               pt(null);
@@ -279,10 +293,10 @@ function Vy() {
               gt("");
             }
             quickRef.current = quick;
-            rl.flushSync(() => setQuickMode(quick));
+            rl.flushSync(() => {if(quick)startQuick();setQuickMode(quick)});
           }
           if (
-            (S.kind === "data" && (clearPeek(), Vl(), xl(true)),
+            (S.kind === "data" && !quickRef.current && (clearPeek(), Vl(), xl(true)),
             S.kind === "status" && (Vl(), S.message ? zl(S.message) : gt("")),
             S.kind === "settings" && pt("settings"),
             S.kind === "hide" &&
@@ -429,14 +443,36 @@ function Vy() {
       },
       [Nl, zl, side],
     );
+  // Enter can arrive before the debounced lookup. Only consume it for that input.
+  O.useLayoutEffect(()=>{
+    const request=pendingEnter.current;
+    if(!request || Ge.current!==ya)return;
+    pendingEnter.current=null;
+    if(request.text===Y && request.filters===filters && request.language===smart.language &&
+      H.current && document.activeElement===H.current && document.hasFocus() && !quickMode && !it && !tool && Qt)
+      choose(Qt,request.plain);
+  },[p,ya]);
   function keep(ids,value) {
     return Nl(async()=>{
       await Yt.keep(ids,value);
       Ye(value);
-      zl(value?"已加入常用":"已移出常用，保留历史");
+      lastKeep.current=ids.length===1?ids[0]:null;
+      zl(value?(ids.length===1?"已加入常用":"已批量加入常用"):"已移出常用，保留历史");
       clearTimeout(pinTimer.current);
       pinTimer.current=setTimeout(()=>Ye(""),320);
     });
+  }
+  function editSavedTags(){
+    const id=lastKeep.current;
+    gt("");
+    Nl(async()=>{
+      const item=await Yt.get(id);
+      if(item?.saved)editTool(item);
+      else zl("已移出常用");
+    });
+  }
+  function confirmDelete(){
+    if(ze.length){setDeletingIds([...ze]);pt("delete")}
   }
   const Sa = O.useCallback((S) => {
     if (S.kind && S.kind !== "clip") {
@@ -453,18 +489,27 @@ function Vy() {
         return;
       }
       if (quickMode) return;
+      pendingEnter.current=null;
+      const stale=Ge.current!==ya || (H.current && H.current.value!==Y);
+      if(!it && !j && stale && (_.key==="Enter" || (_.key==="Delete" && _.target!==H.current) || (_.ctrlKey && /^[1-9dep]$/i.test(_.key)))){
+        _.preventDefault();
+        if(_.key==="Enter" && !_.ctrlKey && _.target===H.current)
+          pendingEnter.current={text:H.current.value,filters,language:smart.language,plain:_.shiftKey};
+        return;
+      }
       if(j){
         if (_.key==="Escape") { _.preventDefault(); L(null); j.trigger.focus(); }
         if (_.ctrlKey && _.key.toLowerCase()==="n"){_.preventDefault();L(null);openTool({view:"edit",kind:"phrase"})}
         return;
       }
-      if (_.target.closest?.(".boards button,.tag-summary button,.keep-button,.collection-head button,.selected-tags button") && ["Enter"," "].includes(_.key)) return;
+      if (_.target.closest?.("button") && ["Enter"," "].includes(_.key)) return;
       clearPeek();
       if (!it && _.ctrlKey && !_.altKey) {
         const key = _.key.toLowerCase();
         if (key === "z" && !rt && (!Y || _.target !== H.current || V === "记录已删除")) {
           _.preventDefault();
-          undo();
+          if(V==="已移出常用，保留历史" && lastKeep.current)keep([lastKeep.current],true);
+          else undo();
           return;
         }
         if (key === "tab") {
@@ -510,7 +555,7 @@ function Vy() {
       if (_.ctrlKey && /^[1-9]$/.test(_.key)) {
         _.preventDefault();
         const Rt = p[Number(_.key) - 1];
-        Rt && te(Rt, _.shiftKey);
+        Rt && choose(Rt, _.shiftKey);
         return;
       }
       const J = _.target,
@@ -525,7 +570,7 @@ function Vy() {
           return;
         }
         if (_.key === "Enter" && Qt) {
-          _.preventDefault(), te(Qt, _.shiftKey);
+          _.preventDefault(), choose(Qt, _.shiftKey);
           return;
         }
         if (!mt) {
@@ -563,11 +608,12 @@ function Vy() {
             return;
           }
           if (_.key === "Delete" && $.length) {
-            _.preventDefault(), pt("delete");
+            _.preventDefault(), confirmDelete();
             return;
           }
           if (_.ctrlKey && _.key.toLowerCase() === "c" && Qt) {
-            _.preventDefault(), te(Qt, !1, !0);
+            _.preventDefault();
+            if(Qt.kind==="profile")Sa(Qt);else te(Qt, !1, !0);
             return;
           }
           if (!mt && _.key.length === 1 && !_.ctrlKey && !_.altKey && !_.metaKey && H.current) {
@@ -579,7 +625,7 @@ function Vy() {
       }
     };
     return window.addEventListener("keydown", S), () => window.removeEventListener("keydown", S);
-  }, [Wt, p, Qt, $, it, Xt, j, rt, Y, Qe, te, Sa, side, tool, quickMode, F, m, V]);
+  }, [Wt, p, Qt, $, it, Xt, j, rt, Y, Qe, te, Sa, side, tool, quickMode, F, m, V, ya]);
   const ze = $.length ? $ : Qt ? [Qt.id] : [];
   function Hu(S, _, J) {
     if ((vl(J), S.shiftKey)) {
@@ -760,7 +806,7 @@ function Vy() {
             f.jsx(Tools.Editor, {
               ...shownTool,
               app: m,
-              initial:tags,
+              initial:inLibrary?tags:[],
               close: closeTool,
               done: (msg) => {
                 closeTool();
@@ -804,7 +850,7 @@ function Vy() {
       className: "app quick-shell",
       ref: q,
       children: [
-        f.jsx(Tools.Quick, { choose,enabled:!!m?.settings.semantic }),
+        f.jsx(Tools.Quick, { choose,enabled:!!m?.settings.semantic },quickSession),
         overlay,
         (V || vt) && f.jsx("div", { className: "status-message", children: V || vt }),
       ],
@@ -917,7 +963,9 @@ function Vy() {
                 "aria-label": "搜索剪贴板",
                 placeholder: smart.select && m?.settings.semantic?"输入关键词或描述用途":inLibrary?"搜索常用内容或标签":"搜索复制过的内容",
                 value: Y,
-                onChange: (S) => P(S.target.value),
+                title:inLibrary?"试试「葡语＋催稿」或「#工作 #市场/巴西」":"搜索历史记录",
+                maxLength:1000,
+                onChange: (S) => {pendingEnter.current=null;P(S.target.value)},
               }),
               Y
                 ? f.jsx("button", {
@@ -1120,7 +1168,7 @@ function Vy() {
         children: [
         f.jsx("div", {
         className: "cards-scroll",
-        "aria-busy": r,
+        "aria-busy":r || Ge.current!==ya,
         ref: R,
         onWheel: (e) => {
           if (!side) Motion.wheel(R.current, e, false);
@@ -1146,6 +1194,7 @@ function Vy() {
                 "aria-multiselectable": "true",
                 style: side ? { height: p.length * sideStep } : { width: Math.ceil(p.length / rows)*column - (dense ? 10 : Gh) },
                 children: ml.map((S, _) => {
+                  const excerpt=!dense && S.type==="text"?cardExcerpt(S):null;
                   const J = ul + _,
                     mt = Qy[S.source] || fc[(S.source.charCodeAt(0) || 0) % fc.length],
                     Rt = $.includes(S.id);
@@ -1296,15 +1345,15 @@ function Vy() {
                                   })
                                 : f.jsxs(f.Fragment, {
                                     children: [
-                                      f.jsxs("h3", { children: [S.image && f.jsx("img",{src:Yt.imageUrl(S.thumb),alt:"配图",style:{width:30,height:25,objectFit:"cover",verticalAlign:"middle",marginRight:6,borderRadius:4}}),S.title] }),
-                                      f.jsx("p", {
+                                      f.jsxs("h3", { className:excerpt.rest?"":"single-text", children: [S.image && f.jsx("img",{src:Yt.imageUrl(S.thumb),alt:"配图",style:{width:30,height:25,objectFit:"cover",verticalAlign:"middle",marginRight:6,borderRadius:4}}),excerpt.heading] }),
+                                      excerpt.rest && f.jsx("p", {
                                         className: /\b(const |function |import |export |SELECT |def )/.test(
                                           S.text,
                                         )
                                           ? "code-text"
                                           : "",
                                         // Only the clipped card needs an excerpt. Drag, edit and preview use the full record.
-                                        children: S.text.slice(0, 2048),
+                                        children: excerpt.rest,
                                       }),
                                     ],
                                   }),
@@ -1394,7 +1443,7 @@ function Vy() {
               $.length > 1 &&
                 f.jsxs("button", {
                   className: "text-button danger",
-                  onClick: () => pt("delete"),
+                  onClick: confirmDelete,
                   children: [f.jsx(nc, { size: 13 }), "删除所选"],
                 }),
               f.jsx("span", {
@@ -1431,6 +1480,10 @@ function Vy() {
           children: [
             f.jsx(Dn, { size: 15 }),
             fe.value,
+            fe.value === "已加入常用" && lastKeep.current &&
+              f.jsx("button",{className:"undo-action tag-now",onClick:editSavedTags,children:"加标签"}),
+            fe.value === "已移出常用，保留历史" && lastKeep.current &&
+              f.jsx("button",{className:"undo-action restore-common",onClick:()=>keep([lastKeep.current],true),children:"撤销"}),
             fe.value === "记录已删除" &&
               f.jsx("button", { className: "undo-action", onClick: undo, children: "撤销" }),
           ],
@@ -1497,20 +1550,21 @@ function Vy() {
               }),
             f.jsxs("button", {
               onClick: () => {
-                te(clipMenu.value.clip), yl();
+                choose(clipMenu.value.clip), yl();
               },
               children: [f.jsx(Ah, { size: 15 }), "粘贴", f.jsx("span", { children: "↵" })],
             }),
             clipMenu.value.clip.type !== "image" &&
               f.jsxs("button", {
                 onClick: () => {
-                  te(clipMenu.value.clip, !0), yl();
+                  choose(clipMenu.value.clip, !0), yl();
                 },
                 children: [f.jsx(Uh, { size: 15 }), "粘贴为纯文本", f.jsx("span", { children: "⇧ ↵" })],
               }),
             f.jsxs("button", {
               onClick: () => {
-                te(clipMenu.value.clip, !1, !0), yl();
+                if(clipMenu.value.clip.kind==="profile")Sa(clipMenu.value.clip);else te(clipMenu.value.clip, !1, !0);
+                yl();
               },
               children: [f.jsx(ty, { size: 15 }), "复制到剪贴板", f.jsx("span", { children: "Ctrl C" })],
             }),
@@ -1528,14 +1582,14 @@ function Vy() {
             f.jsxs("button", {
               className: "danger",
               onClick: () => {
-                pt("delete"), yl();
+                confirmDelete(), yl();
               },
               children: [f.jsx(nc, { size: 15 }), "删除 ", ze.length > 1 ? `所选 ${ze.length} 项` : "记录"],
             }),
           ],
         }),
       j && m && f.jsx(Groups.Panel,{
-        scope:j.scope,app:m,anchor:j,
+        scope:j.scope,app:m,anchor:j,count:Q,done:()=>{L(null);H.current?.focus()},
         selected:tags,query:ya(),empty:usage==="untagged",
         pick:(b,stay,empty)=>pickGroup("tag",b,!!b,empty),
         edit:b=>{dl(b);pt("board");L(null)}
@@ -1595,7 +1649,7 @@ function Vy() {
                 f.jsxs(f.Fragment, {
                   children: [
                     f.jsx("span", { className: "dialog-icon", children: f.jsx(nc, { size: 24 }) }),
-                    f.jsxs("h2", { children: ["删除 ", ze.length, " 条记录？"] }),
+                    f.jsxs("h2", { children: ["删除 ", deletingIds.length, " 条记录？"] }),
                     f.jsx("p", {
                       className: "muted",
                       children: "记录会从历史和常用中一并删除，60 秒内可按 Ctrl+Z 恢复。",
@@ -1612,7 +1666,7 @@ function Vy() {
                           className: "primary-button destructive",
                           onClick: () => {
                             Nl(async () => {
-                              await Yt.remove(ze), pt(null), zl("记录已删除");
+                              await Yt.remove(deletingIds), pt(null), zl("记录已删除");
                             });
                           },
                           children: "删除记录",
@@ -1876,7 +1930,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.11.0", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.11.1", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -1956,7 +2010,7 @@ function Ky({ state: m, save: M, clear: p }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.11.0"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.11.1"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]

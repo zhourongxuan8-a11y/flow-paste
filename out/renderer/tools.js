@@ -63,7 +63,7 @@ export function createTools(React, api) {
           fields,
           trigger: phrase && !preview ? key : "",
         });
-        done(kind === "clip" ? "标签已更新" : "已保存到常用");
+        done(kind === "clip" && clip.saved ? "标签已更新" : "已保存到常用");
       } catch (e) {
         setIssue(e.message.split("Error: ").pop());
         setBusy(false);
@@ -83,6 +83,7 @@ export function createTools(React, api) {
         null,
         kind === "clip" ? "管理标签" : (clip.id ? "编辑" : "新建") + (profile ? "资料卡" : "模板"),
       ),
+      kind === "clip" && h("div",{className:"tag-context",title:clip.title},clip.thumb && h("img",{src:api.imageUrl(clip.thumb),alt:""}),h("span",null,clip.title)),
       kind !== "clip" &&
         field("标题", title, setTitle, {
           autoFocus: true,
@@ -135,7 +136,7 @@ export function createTools(React, api) {
         ),
       h(Tags,{value:tags,change:setTags,options:app.stats.tags,autoFocus:kind==="clip"}),
       issue && error(issue),
-      actions(button("取消", close), button("保存", save, "primary-button", { disabled: busy })),
+      actions(button("取消", close), button(kind==="clip" && !clip.saved?"加入常用":"保存", save, "primary-button", { disabled: busy })),
     );
   }
 
@@ -259,27 +260,32 @@ export function createTools(React, api) {
       sequence = ref(0),
       [pending, busy] = state(true);
     const smart=useSemantic(true,enabled,q,{quick:true},set,()=>input.current.focus());
-    const lastKey=ref("");
+    const lastKey=ref(""), queued=ref(null), [revision,refresh]=state(0);
+    effect(()=>api.onChange(event=>{
+      if(event.kind==="hide"){queued.current=null;sequence.current++}
+      if(!document.hidden && ["data","memo"].includes(event.kind))refresh(v=>v+1);
+    }),[]);
     effect(() => {
       const key=JSON.stringify([smart.search,smart.language]);
       const append=lastKey.current===key && !!smart.ids;
       lastKey.current=key;
-      input.current.focus();
       const id = ++sequence.current;
       busy(true);
       warn("");
       api
-        .query({ quick: true, search: smart.search, language:smart.language,semanticIds:smart.ids,limit: 40 })
+        .query({ quick: true, library:!!smart.typedTags,tags:smart.typedTags,search: smart.search, language:smart.language,semanticIds:smart.ids,limit: 40 })
         .then((r) => {
           if (sequence.current === id) {
             update(r.items);
             if(!append){select(0);list.current.scrollTop=0}
+            else select(i=>Math.min(i,Math.max(0,r.items.length-1)));
             busy(false);
           }
         })
         .catch((e) => {
           if (sequence.current === id) {
             update([]);
+            queued.current=null;
             warn(e.message);
             busy(false);
           }
@@ -287,24 +293,37 @@ export function createTools(React, api) {
       return () => {
         sequence.current++;
       };
-    }, [q,smart.language,smart.ids]);
+    }, [q,smart.language,smart.typedTags,smart.ids,revision]);
     const go = async (i, plain = false) => {
       if (pending || !items[i]) return;
       try {
+        const ticket=sequence.current;
         const c = await api.get(items[i].id);
-        if (c) choose(c, plain);
+        if (c && ticket===sequence.current) choose(c, plain);
       } catch (e) {
         warn(e.message);
       }
     };
+    effect(()=>{
+      if(pending || !queued.current)return;
+      const request=queued.current;
+      queued.current=null;
+      if(request.value===q && document.hasFocus() && document.activeElement===input.current)go(0,request.plain);
+    },[pending,items]);
     return h(
       "div",
       {
         className: "quick-view",
         onKeyDown: (e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === "Escape") api.hide();
-          if (e.key === "Enter") go(active, e.shiftKey);
+          if (e.nativeEvent.isComposing || e.keyCode===229) return;
+          queued.current=null;
+          if (e.key === "Escape") {api.hide();return}
+          if(e.target.closest("button"))return;
+          if (e.key === "Enter"){
+            e.preventDefault();
+            if(pending || input.current.value!==q)queued.current={value:input.current.value,plain:e.shiftKey};
+            else go(active,e.shiftKey);
+          }
           if (["ArrowDown", "ArrowUp"].includes(e.key)) {
             e.preventDefault();
             const i = Math.max(0, Math.min(items.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
@@ -324,6 +343,7 @@ export function createTools(React, api) {
           value: q,
           maxLength: 1000,
           onChange: (e) => {
+            queued.current=null;
             sequence.current++;
             busy(true);
             set(e.target.value);

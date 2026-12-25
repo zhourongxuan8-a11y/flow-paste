@@ -2,9 +2,16 @@
 
 Windows 本地剪贴板与内容复用工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.11.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.11.0/Flow-Paste-1.11.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.11.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.11.1 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.11.1/Flow-Paste-1.11.1-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.11.1) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
+
+## 1.11.1 使用改进
+
+- 加入常用后可在提示中点「加标签」，移出时可以点「撤销」。默认按加入时间展示新存的内容，置顶和手动启用的频率排序优先。复制和粘贴都会计入使用次数。
+- 在「常用」或快捷搜索里输入「葡语＋催稿」可按语言查找正文、标题或标签。输入「#工作 #市场/巴西」可同时筛选两个标签。两种用法都可在关闭 AI 时使用。
+- 快捷搜索每次打开显示最新内容。快速回车等当前查询返回，资料卡先选字段或明确选择全部粘贴。
+- 同一截图重复复制时复用原图和缩略图。
 
 ## 1.11.0 历史与常用
 

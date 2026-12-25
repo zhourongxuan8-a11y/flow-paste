@@ -310,6 +310,35 @@
 .semantic-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; font-size:12px; margin-top:10px }
 .semantic-actions progress { flex:1; accent-color:var(--accent); height:7px }
 .semantic-actions .text-button { padding:3px 0 }
+@media(min-width:640px) {
+  .app:not(.docked):has(.group-panel) :is(.cards-scroll,.selected-tags) { margin-left:308px }
+}
+@media(min-width:640px) and (max-width:1030px) {
+  .app:not(.docked):has(.group-panel) .art-stage { display:none }
+}
+@media(max-height:330px) {
+  .app .empty-state .empty-icon { display:none }
+  .app .empty-state h2 { margin:0 0 4px; font-size:15px }
+  .app .empty-state .text-button { margin-top:4px }
+  .app .group-panel .tree-header { margin-bottom:1px }
+  .app .tag-actions { padding-top:1px; margin-top:1px }
+  .app .group-options { margin-bottom:0; padding-bottom:1px }
+}
+.card-content h3.single-text { -webkit-line-clamp:5; overflow-wrap:anywhere; margin-bottom:0 }
+.compact .card-content h3.single-text { -webkit-line-clamp:3 }
+.tag-context { display:flex; align-items:center; gap:8px; padding:8px 10px; background:var(--hover); border-radius:8px; color:var(--body); font-size:13px }
+.tag-context span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.tag-context img { flex:none; width:45px; height:32px; border-radius:4px; object-fit:cover }
+.tag-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; flex:none; padding-top:4px; margin-top:3px; border-top:1px solid var(--line) }
+.tag-actions .group-new { width:auto; margin:0; gap:5px }
+.tag-actions .group-new::before { display:none }
+.tag-actions .group-done { border-radius:6px; color:var(--accent-ink); background:var(--accent-soft); padding:6px 12px; font-size:12px }
+.tag-actions .group-done:hover { background:var(--hover) }
+.group-options { display:flex }
+.group-options .group-option { flex:1; width:auto; gap:6px; font-size:12px }
+.status-message .undo-action { padding:2px 5px; text-underline-offset:3px }
+.cards-scroll[aria-busy=true] { cursor:progress }
+.cards-scroll[aria-busy=true] .clip-card { pointer-events:none }
 .app .keep-button { flex:none; color:var(--muted); font:19px/24px "Segoe UI Symbol",sans-serif; padding:0; width:24px; height:24px; border-radius:6px }
 .app .keep-button[aria-pressed=true] { color:var(--accent-ink) }
 .app .keep-button:hover,.tag-filter:hover,.selected-tags button:hover { background:var(--hover); color:var(--text) }

@@ -568,7 +568,7 @@ async function readCapture(meta, force = false) {
     try {
       const before = await bridge.call("ping");
       if (!force && before.sequence !== meta.sequence) return;
-      const items = await electron.clipboard.read();
+      const items = testing && testMetrics.fixture ? testMetrics.fixture.items : await electron.clipboard.read();
       if (items.some((item) => item.types.some((t) => t.includes("application/x.paste-local")))) return;
       const payload = {};
       for (const item of items) for (const type2 of item.types) {
@@ -607,7 +607,12 @@ async function readCapture(meta, force = false) {
         boardIds: []
       };
       if (clip.bytes > Math.min(settings.maxBytes, 100 * 1024 * 1024)) throw new Error("此内容超过单条 100 MB 或存储上限，未记录");
+      let files;
       if (pixels) {
+        // Deduplicate before decoding and writing a new full-size image and thumbnail.
+        if(await store.call("touchDuplicate",{hash,copiedAt:now,source:clip.source,sourcePath:clip.sourcePath})){
+          warning="";notify("data");return;
+        }
         const image = electron.nativeImage.createFromBuffer(pixels);
         if (image.isEmpty()) return;
         const size = image.getSize();
@@ -619,10 +624,23 @@ async function readCapture(meta, force = false) {
         clip.image = `${id}.png`;
         clip.thumb = `${id}-thumb.png`;
         clip.bytes = png.length + thumb.length;
-        await node_fs.promises.writeFile(node_path.join(assetRoot, clip.image), png);
-        await node_fs.promises.writeFile(node_path.join(assetRoot, clip.thumb), thumb);
+        files=[[clip.image,png],[clip.thumb,thumb]];
       }
-      await store.call("add", clip);
+      const written=[];
+      try{
+        for(const [name,bytes] of files||[]){
+          const file=node_path.join(assetRoot,name);
+          const handle=await node_fs.promises.open(file,"wx");
+          written.push(file);
+          try{await handle.writeFile(bytes)}finally{await handle.close()}
+        }
+        const added=await store.call("add",clip);
+        if(!added.duplicate)written.length=0;
+      }finally{
+        // On timeout the worker may have committed. Keep any file it still references.
+        if(written.length && !(await store.call("get",clip.id)))
+          for(const file of written)await node_fs.promises.unlink(file).catch(()=>{});
+      }
       if(clip.image)desktop?.schedule();
       warning = "";
       notify("data");
@@ -670,8 +688,17 @@ async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],car
       const safe=clip.text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replace(/\r?\n/g,"<br>");
       data["text/html"]=new Blob([safe+'<br><img src="data:image/png;base64,'+picture.toString("base64")+'">'],{type:"text/html"});
     }
+    const recordUse=()=>{
+      const keys=id?[id]:used;
+      if(keys.length)void store.call("used",keys).then(()=>notify(settings.frequent?"data":"usage")).catch(()=>{});
+    };
+    if(testing && testMetrics.fixture){
+      testMetrics.fixture.writes.push(data);
+      recordUse();
+      return {ok:true,message:"测试粘贴"};
+    }
     await electron.clipboard.write([new electron.ClipboardItem(data)]);
-    if (copyOnly) return { ok: true, message: "已复制到剪贴板" };
+    if (copyOnly) {recordUse();return { ok: true, message: "已复制到剪贴板" }}
     if (pendingTarget) await pendingTarget;
     const destination=targetHandle;
     if(targetValid && !window.isFocused() && (await bridge.call("desktop")).foreground!==destination)
@@ -697,8 +724,7 @@ async function pasteClip(id, plain = false, copyOnly = false, custom,used=[],car
       await bridge.call("paste");
     }
     if(!picture && caret>0 && Number.isSafeInteger(caret) && !testing)node_child_process.execFile(node_path.join(node_path.dirname(bridgePath),"Expand.exe"),["caret",String(caret)],{windowsHide:true,timeout:1600},err=>{if(err)notify("status","目标应用无法定位光标")});
-    const keys=id?[id]:used;
-    if(keys.length)void store.call("used",keys).then(()=>{if(settings.frequent)notify("data")}).catch(()=>{});
+    recordUse();
     return { ok: true, message: "已发送粘贴" };
   } catch (e) {
     const message = e instanceof Error ? e.message : "请手动 Ctrl+V";

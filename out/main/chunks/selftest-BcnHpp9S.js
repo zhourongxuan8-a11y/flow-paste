@@ -43,6 +43,150 @@ function landscape() {
   return electron.nativeImage.createFromBitmap(pixels, { width: w, height: h });
 }
 async function selfTest(c) {
+  if(process.argv.includes("--journey-only")){
+    // Private in-memory clipboard. Exercise the real renderer, IPC and format conversion.
+    const out=process.env.PASTE_TEST_OUTPUT, wc=c.window.webContents;
+    const run=s=>wc.executeJavaScript(s);
+    const snap=async name=>{
+      await wait(230);
+      node_fs.writeFileSync(node_path.join(out,name+".png"),(await wc.capturePage()).resize({width:c.window.getSize()[0]}).toPNG());
+    };
+    const click=async selector=>{
+      const point=await run("(()=>{const b=document.querySelector("+JSON.stringify(selector)+");b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()");
+      wc.sendInputEvent({type:"mouseMove",...point});
+      for(const type of ["mouseDown","mouseUp"])wc.sendInputEvent({type,button:"left",clickCount:1,...point});
+      await wait(100);
+    };
+    const ready=selector=>until(()=>run("!!document.querySelector("+JSON.stringify(selector)+")"));
+    const fill=(s,value,enter=false)=>run("((el,v)=>{el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));"+(enter?"el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));":"")+"})(document.querySelector("+JSON.stringify(s)+"),"+JSON.stringify(value)+")");
+    const sink=c.testMetrics.fixture={writes:[],items:[]};
+    async function copy(text,html=""){
+      const data={"text/plain":new Blob([text],{type:"text/plain"})};
+      if(html)data["text/html"]=new Blob([html],{type:"text/html"});
+      sink.items=[new electron.ClipboardItem(data)];
+      await c.readCapture({source:"Example",path:"example.exe"},true);
+    }
+    const check=(label,actual,expected)=>{
+      node_fs.appendFileSync(node_path.join(out,"journey.txt"),JSON.stringify({label,actual,expected})+"\n");
+      if(actual!==expected)failures.push(label);
+    };
+    const failures=[];
+    await c.setSettings({theme:"light",hoverPreview:false,autoOcr:false});
+    const reply="Olá! Quando você vai publicar o vídeo?";
+    await copy(reply,"<strong>"+reply+"</strong>");
+    await wait(30);
+    await copy("这是上一条结果");
+    await c.showPanel();
+    await ready(".clip-card");
+    c.window.setSize(780,320);
+    await wait(300);
+    await snap("history");
+    const search=".search-box input";
+    await fill(search,"不存在的目标",true);
+    await wait(180);
+    check("空结果不能粘贴旧记录",sink.writes.length,0);
+    sink.writes=[];
+    await fill(search,"vídeo",true);
+    await wait(250);
+    check("快速回车只粘贴当前命中",await sink.writes[0]?.["text/plain"]?.text(),reply);
+    await ready(".keep-button");
+    await click(".keep-button");
+    await ready(".keep-button[aria-pressed=true]");
+    await snap("saved");
+    check("正文只展示一次",await run("document.querySelector('.card-content').innerText.split('Olá!').length-1"),1);
+    const tagNow=await run("!!document.querySelector('.status-message .tag-now')");
+    check("保存后直接添加标签",tagNow,true);
+    if(tagNow){
+      await click(".status-message .tag-now");
+      await ready(".tag-box input");
+      await fill(".tag-box input","#工作/催稿 #市场/巴西");
+      await snap("tag-editor");
+      await click(".tool-actions .primary-button");
+      await until(()=>run("document.querySelectorAll('.tag-summary button').length===2"));
+    }
+    await fill(search,"");
+    await ready(".cards-scroll[aria-busy=false]");
+    await click(".nav-item:nth-child(2) .board-tab");
+    await until(()=>run("document.querySelectorAll('.clip-card').length===1"));
+    await snap("library");
+    if(tagNow){
+      await click(".tag-filter");
+      await ready(".tree-name[title='工作']");
+      await click(".tree-name[title='工作']");
+      await click(".tree-name[title='市场']");
+      await snap("filters");
+      check("宽屏筛选时可见结果",await run("document.querySelector('.clip-card').getBoundingClientRect().left>document.querySelector('.group-panel').getBoundingClientRect().right"),true);
+      await click(".group-done");
+      await ready(".clear-tags");
+      await click(".clear-tags");
+      await fill(search,"葡语＋催稿");
+      await wait(230);
+      check("按语言加用途查找",await run("document.querySelectorAll('.clip-card').length"),1);
+      await fill(search,"#工作 #市场/巴西");
+      await wait(230);
+      check("输入多个标签交叉查找",await run("document.querySelectorAll('.clip-card').length"),1);
+      await fill(search,"");
+      await ready(".cards-scroll[aria-busy=false] .keep-button[aria-pressed=true]");
+      await click(".keep-button");
+      await ready(".status-message .restore-common");
+      await click(".restore-common");
+      await ready(".keep-button[aria-pressed=true]");
+      check("撤销移出保留标签",await run("document.querySelectorAll('.tag-summary button').length"),2);
+    }
+    await fill(search,"vídeo");
+    await wait(220);
+    sink.writes=[];
+    await run("document.querySelector('.search-box input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+    await until(()=>sink.writes.length>0);
+    check("富文本原样保留",await sink.writes[0]["text/html"]?.text(),"<strong>"+reply+"</strong>");
+    await c.showPanel(true);
+    await ready(".quick-list button");
+    await fill(".quick-view input","这是上一条");
+    await wait(180);
+    await c.showPanel(true);
+    await copy("刚复制的链接 https://example.org");
+    await c.showPanel(true);
+    await wait(300);
+    await snap("reopen");
+    check("快捷搜索重开回到新内容",await run("document.querySelector('.quick-list button')?.innerText.includes('刚复制')"),true);
+    await fill(".quick-view input","");
+    await wait(120);
+    await copy("刚刚复制的第二条");
+    await wait(250);
+    check("打开期间同步复制",await run("document.querySelector('.quick-list button')?.innerText.includes('第二条')"),true);
+    await fill(".quick-view input","vídeo");
+    await wait(150);
+    sink.writes=[];
+    await run("document.querySelector('.quick-list button').focus();document.activeElement.click()");
+    await until(()=>sink.writes.length===1);
+    check("快捷粘贴保留原文",await sink.writes[0]["text/plain"].text(),reply);
+    await fill(".quick-view input","葡语+催稿",true);
+    await wait(200);
+    check("快捷搜索语言前缀与快速回车",sink.writes.length,2);
+    await c.store.call("librarySave",{kind:"profile",title:"联络资料卡",fields:[{name:"姓名",value:"例子"},{name:"地址",value:"示例路"}],tags:[]});
+    c.notify("data");
+    await c.showPanel(false);
+    await ready(".search-box input");
+    await fill(search,"联络资料卡");
+    await until(()=>run("document.querySelector('.clip-card')?.innerText.includes('联络资料卡')"));
+    sink.writes=[];
+    await run("document.querySelector('.search-box input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+    await wait(230);
+    check("资料卡回车先选择字段",await run("!!document.querySelector('.profile-row')"),true);
+    check("资料卡不直接贴出全部字段",sink.writes.length,0);
+    const png=landscape().toPNG();
+    sink.items=[new electron.ClipboardItem({"image/png":new Blob([png],{type:"image/png"})})];
+    for(let i=0;i<3;i++)await c.readCapture({source:"Example",path:"example.exe"},true);
+    check("重复截图只有一对文件",(await c.store.call("integrity")).images,2);
+    const pic=(await c.store.call("query",{type:"image"})).items[0];
+    await c.store.call("keep",[pic.id],true);
+    sink.writes=[];
+    await c.pasteClip(pic.id,false,true);
+    check("图片复制可解码",electron.nativeImage.createFromBuffer(Buffer.from(await sink.writes[0]["image/png"].arrayBuffer())).getSize().width,960);
+    check("复制动作更新最近使用",(await c.store.call("query",{library:true,usage:"recent"})).items[0]?.id,pic.id);
+    assert.deepEqual(failures,[]);
+    return;
+  }
   if(process.argv.includes("--semantic-only")){
     const run=s=>c.window.webContents.executeJavaScript(s);
     const click=s=>run("document.querySelector("+JSON.stringify(s)+").click()");

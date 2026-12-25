@@ -43,7 +43,9 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
       if (!importing) throw Error("这个缩写已被使用");
       key="";
     }
-    const storedKind=kind==="clip" && (m.saved || read.get(id)?.kind==="saved")?"saved":kind;
+    const previous=read.get(id)?.kind || "clip";
+    const storedKind=kind==="clip" && (m.saved || previous==="saved")?"saved":kind;
+    if(!importing && previous==="clip" && storedKind!=="clip")extra.markAdded(id);
     write.run(id,storedKind,JSON.stringify(tags),key,JSON.stringify(fields));
   }
   const saveTransaction = db.transaction((m,written)=>{
@@ -52,7 +54,7 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
     if (m.id && !prev) throw Error("卡片已删除");
     if (meta.kind==="clip") {
       if (!prev || !["clip","saved"].includes(read.get(id)?.kind || "clip")) throw Error("卡片类型不匹配");
-      set(id,{...meta,saved:meta.tags.length>0});
+      set(id,{...meta,saved:true});
       return id;
     }
     const text=meta.kind==="profile"?meta.fields.map(f=>f.name+"："+f.value).join("\n"):m.text;

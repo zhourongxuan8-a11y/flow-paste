@@ -26,6 +26,27 @@ const rich=item("Olá, tudo bem?"),url=item("https://example.org","link"),pic=it
 const old=path.join(dir,"old.pastebackup"),next=path.join(dir,"new.pastebackup");
 let phrase;
 async function test(){
+  await open("order",async call=>{
+    const past=item("上个月的邀约"),fresh=item("本周的邮件");
+    past.copiedAt-=15*86400000;
+    await call("seed",[past,fresh]);
+    await call("keep",[fresh.id],true);
+    await new Promise(r=>setTimeout(r,10));
+    await call("keep",[past.id],true);
+    const order=async()=> (await call("query",{library:true})).items.map(c=>c.id);
+    assert.deepEqual(await order(),[past.id,fresh.id],"新加入的旧记录应在常用前面");
+    assert.equal((await call("query",{})).items[0].id,fresh.id);
+    await call("update",fresh.id,{tags:["邮件"]});
+    assert.deepEqual(await order(),[past.id,fresh.id]);
+    await call("star",fresh.id);
+    assert.equal((await order())[0],fresh.id);
+    await call("star",fresh.id);
+    await call("exportData",path.join(dir,"order.pastebackup"));
+  });
+  await open("order-restored",async call=>{
+    await call("importLibrary",path.join(dir,"order.pastebackup"));
+    assert.equal((await call("query",{library:true})).items[0].text,"上个月的邀约");
+  });
   await open("legacy",async(call,root)=>{
     for(const suffix of [".png","-thumb.png"])fs.copyFileSync("resources/icon.png",path.join(root,"images",pic.id+suffix));
     Object.assign(pic,{image:pic.id+".png",thumb:pic.id+"-thumb.png",hash:hash(fs.readFileSync("resources/icon.png"))});

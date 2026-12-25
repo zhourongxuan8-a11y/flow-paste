@@ -114,7 +114,7 @@ export function groups(React, api) {
     }
     return h("div",{className:"tree-list",ref:listRef},walk("",0));
   }
-  function Panel({scope,app,selected,pick,edit,query,empty:unmarked,anchor}) {
+  function Panel({scope,app,selected,pick,edit,query,empty:unmarked,anchor,count,done}) {
     const [search,setSearch]=state("");
     // Keep keyboard navigation within the open menu until selection or Escape.
     function menuKeys(e) {
@@ -127,7 +127,7 @@ export function groups(React, api) {
     const [counts,setCounts]=state({});
     effect(()=>{
       let active=true;
-      api.tagCounts(query).then(data=>{if(active)setCounts(data)}).catch(()=>{if(active)setCounts({})});
+      api.tagCounts(unmarked?{...query,untagged:false}:query).then(data=>{if(active)setCounts(data)}).catch(()=>{if(active)setCounts({})});
       return ()=>{active=false};
     },[app,JSON.stringify(query)]);
     const items=app.tagGroups.map(b=>({...b,count:Object.hasOwn(counts,b.name)?counts[b.name]:0}));
@@ -146,8 +146,10 @@ export function groups(React, api) {
       h("div",{className:"group-body"},
         !search.trim() && h("div",{className:"group-options"},
           option("全部标签"),items.length>0 && option("无标签",true)),
-        items.length>0 && h(Tree,{items,scope,selected,onPick:pick,edit,search})),
-      btn(h(React.Fragment,null,h(Icon,{name:"plus"}),"新建"+labels[scope]),()=>edit({scope}),"group-new"));
+        items.length>0 && h(Tree,{items,scope,selected,onPick:b=>{pick(b);setSearch("")},edit,search})),
+      h("div",{className:"tag-actions"},
+        btn(h(React.Fragment,null,h(Icon,{name:"plus"}),"新建标签"),()=>edit({scope}),"group-new"),
+        btn("查看 "+count+" 项",done,"group-done")));
   }
   return {Tags,Panel,Icon};
 }

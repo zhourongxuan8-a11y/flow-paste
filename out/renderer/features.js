@@ -65,7 +65,7 @@ export function features(R, api) {
           ),
         ),
       line(
-        "按粘贴次数排序",
+        "按使用次数排序",
         Toggle("频率排序", s.frequent, (v) => save({ frequent: v })),
       ),
       line(
