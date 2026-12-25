@@ -66,7 +66,23 @@ async function selfTest(c) {
     await c.showPanel();
     c.window.setSize(400,780);
     await ready(".clip-card");
-    await click(".board-tab:nth-child(4)");
+    await wait(800);
+    for(const i of [2,3,4,1]){
+      await click(".nav-item:nth-child("+i+") .board-tab");
+      await until(()=>run("!!document.querySelector('.nav-item:nth-child("+i+") .board-tab.active')"));
+      assert(!await run("!!document.querySelector('.group-panel')"));
+      if(i===2)await screenshot("library");
+    }
+    await click(".nav-item:nth-child(2) .group-toggle");
+    await ready(".group-panel");
+    assert(await run("!!document.querySelector('.history-tab.active')"));
+    await click(".nav-item:nth-child(2) .group-toggle");
+    assert(!await run("!!document.querySelector('.group-panel')"));
+    await click(".nav-item:nth-child(3) .group-toggle");
+    await ready(".group-panel");
+    await key("Escape");
+    assert(!await run("!!document.querySelector('.group-panel')"));
+    await click(".nav-item:nth-child(4) .group-toggle");
     await ready(".tree-name[title=项目]");
     await click(".tree-name[title=项目]");
     await ready(".tree-name[title='项目/春季发布']");
@@ -87,7 +103,7 @@ async function selfTest(c) {
     await click(".preview-modal .secondary-button");
     await until(async()=> (await c.store.call("get",sample.id)).tags.length===2);
     await wait(300);
-    await click(".board-tab:nth-child(2)");
+    await click(".nav-item:nth-child(2) .group-toggle");
     await ready(".tree-name[title=沟通]");
     await click(".tree-name[title=沟通]");
     await click(".tree-name[title='沟通/会议']");
@@ -106,7 +122,7 @@ async function selfTest(c) {
     await c.setSettings({panelPosition:"bottom",theme:"light"});
     c.window.setSize(660,260);
     await wait(500);
-    await click(".board-tab:nth-child(3)");
+    await click(".nav-item:nth-child(3) .group-toggle");
     await ready(".tree-name[title=项目]");
     await click(".tree-name[title=项目]");
     await screenshot("small");
@@ -120,7 +136,7 @@ async function selfTest(c) {
     await click(".modal form .primary-button");
     await until(()=>run("document.querySelector('.section-label')?.textContent==='项目/冬季发布/策划'"));
     await wait(350);
-    await click(".board-tab:nth-child(4)");
+    await click(".nav-item:nth-child(4) .group-toggle");
     await ready(".tree-header input");
     await fill(".tree-header input","春季发布");
     await ready(".tree-more[aria-label='管理项目/春季发布']");
@@ -216,6 +232,13 @@ async function selfTest(c) {
     c.notify("data");
     await c.showPanel();
     await until(()=>run("document.querySelectorAll('.board-tab').length===4"));
+    await wait(800);
+    await run("document.querySelector('.nav-item:nth-child(2) .group-toggle').click()");
+    await until(()=>run("!!document.querySelector('.group-new')"));
+    assert(!await run("!!document.querySelector('.tree-header,.tree-empty')"));
+    await wait(450);
+    node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"empty.png"),(await c.window.webContents.capturePage()).resize({width:c.window.getSize()[0]}).toPNG());
+    await run("document.querySelector('.history-tab').click()");
     for(const width of [400,480]){
       c.window.setSize(width,760);
       await wait(500);

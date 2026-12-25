@@ -442,7 +442,7 @@ function Vy() {
       }
       if (quickMode) return;
       if(j){
-        if (_.key==="Escape") { _.preventDefault(); L(null); H.current?.focus(); }
+        if (_.key==="Escape") { _.preventDefault(); L(null); j.trigger.focus(); }
         if (_.ctrlKey && _.key.toLowerCase()==="n"){_.preventDefault();L(null);openTool({view:"edit",kind:"phrase"})}
         return;
       }
@@ -836,9 +836,16 @@ function Vy() {
     if(!m)return;
     Jt(false);Ut(null);
     if(j?.scope===scope){if(!drag)L(null);return}
-    if(!drag && scope!==section)pickGroup(scope,null,true);
-    const rect=e.currentTarget.getBoundingClientRect();
-    L({scope,top:Math.round(rect.bottom)+5,left:side?12:Math.max(8,Math.min(rect.left,innerWidth-338))});
+    const trigger=e.currentTarget;
+    const rect=trigger.getBoundingClientRect();
+    const width=Math.min(innerWidth-24,side?268:286);
+    L({scope,trigger,width,top:Math.round(rect.bottom)+7,
+      left:Math.max(12,Math.min(rect.left+rect.width/2-width/2,innerWidth-width-12))});
+  }
+  function switchSection(scope) {
+    Jt(false);
+    Ut(null);
+    pickGroup(scope);
   }
   return f.jsxs("main", {
     ref: q,
@@ -883,15 +890,27 @@ function Vy() {
             "aria-label":"内容分类",
             onPointerDown:e=>e.stopPropagation(),
             children:[
-              f.jsxs("button",{className:"board-tab history-tab "+(!F?"active":""),onClick:()=>{Jt(false);Ut(null);pickGroup("")},
-                children:[f.jsx(sy,{size:15}),"历史"]}),
-              ...["library","favorite","tag"].map((scope,i)=>f.jsxs("button",{
-                className:"board-tab "+(scope===section?"active ":"")+(Ll && i===1?"pin-feedback":""),
-                "aria-expanded":j?.scope===scope,title:labels[scope],
-                onClick:e=>showGroups(e,scope),
-                onDragOver:i===1?e=>{if(e.dataTransfer.types.includes("application/x-paste-ids")){e.preventDefault();showGroups(e,scope,true)}}:undefined,
-                children:[["常用","收藏","标签"][i],f.jsx("i",{className:"group-chevron"})]
-              },scope))
+              ...["","library","favorite","tag"].map((scope,i)=>{
+                const active=scope===section, expanded=j?.scope===scope;
+                const text=["历史","常用","收藏","标签"][i];
+                return f.jsxs("div",{
+                  className:"nav-item"+(active?" current":""),
+                  children:[
+                    f.jsxs("button",{
+                      type:"button",className:"board-tab"+(!i?" history-tab":"")+(active?" active":"")+(Ll && i===2?" pin-feedback":""),
+                      "aria-pressed":active,onClick:()=>switchSection(scope),
+                      children:[f.jsx(Groups.Icon,{name:scope || "history"}),text]
+                    }),
+                    !!scope && f.jsx("button",{
+                      type:"button",className:"group-toggle",title:(expanded?"收起":"展开")+labels[scope],"aria-label":labels[scope],
+                      "aria-expanded":expanded,"aria-controls":expanded?"group-panel":undefined,
+                      onClick:e=>showGroups(e,scope),
+                      onDragOver:i===2?e=>{if(e.dataTransfer.types.includes("application/x-paste-ids")){e.preventDefault();showGroups(e,scope,true)}}:undefined,
+                      children:f.jsx(Groups.Icon,{name:"down",size:14})
+                    })
+                  ]
+                },scope||"history");
+              })
             ],
           }),
           f.jsx("button", {
@@ -1089,6 +1108,11 @@ function Vy() {
           }),
           $.length > 1
             ? f.jsx("button", { className: "text-button", onClick: merge, children: "合并粘贴" })
+            : inLibrary ? f.jsxs("button",{
+                className:"text-button quick-link",title:"新建常用语 · Ctrl + N",
+                onClick:()=>openTool({view:"edit",kind:"phrase"}),
+                children:[f.jsx(Mh,{size:14}),"新建常用语"]
+              })
             : f.jsx("button", {
                 className: "text-button quick-link",
                 title: "Ctrl + Alt + Space",
@@ -1569,8 +1593,7 @@ function Vy() {
         }),
       j && m && f.jsx(Groups.Panel,{
         scope:j.scope,app:m,anchor:j,
-        create:()=>{L(null);openTool({view:"edit",kind:"phrase"})},
-        selected:j.scope!==section?"":F==="@untagged"||F==="@unfiled"?null:inTags?tag:(folder||ba)?.name || "",
+        selected:j.scope!==section?undefined:F==="@untagged"||F==="@unfiled"?null:inTags?tag:(folder||ba)?.name || "",
         pick:(...args)=>pickGroup(j.scope,...args),drop:(e,id)=>{oc(e,id);L(null)},
         edit:b=>{dl(b);pt("board");L(null)}
       },j.scope),
@@ -1932,7 +1955,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.10.0", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.10.1", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -2012,7 +2035,7 @@ function Ky({ state: m, save: M, clear: p }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.10.0"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.10.1"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]
