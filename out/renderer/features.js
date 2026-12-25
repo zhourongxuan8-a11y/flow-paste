@@ -1,4 +1,4 @@
-import {groups} from "./groups.js";
+
 export function features(R, api) {
   const { createElement: h, useState: use, useEffect: effect, useRef: ref } = R;
   const btn = (text, onClick, className = "secondary-button", props = {}) =>
@@ -232,29 +232,6 @@ export function features(R, api) {
       ),
     );
   }
-  const {Tree}=groups(R,api);
-  function Favorite({ app, clip, ids, done }) {
-    const [query,search]=use("");
-    const [error, warn] = use("");
-    async function pick(b) {
-      const value = ids.length > 1 || !clip.boardIds.includes(b.id);
-      try {
-        await api.pin(ids, b.id, value);
-        done(value ? "已收藏到 " + b.name : "已移出 " + b.name);
-      } catch (e) {
-        warn(e.message);
-      }
-    }
-    return h(
-      "div",
-      { className: "tool-form" },
-      h("h2", null, "收藏分组"),
-      h("input",{className:"tree-search",type:"search",autoFocus:true,placeholder:"搜索收藏分组",value:query,onChange:e=>search(e.target.value)}),
-      h(Tree,{items:app.boards,scope:"favorite",checked:clip.boardIds,onPick:pick,search:query}),
-      !app.boards.length && h("small", null, "先用 ＋ 新建收藏分组"),
-      error,
-    );
-  }
   function usePreview(enabled, side) {
     const [peek, setPeek] = use(null);
     const timer = ref(), dragging = ref(false);
@@ -337,5 +314,5 @@ export function features(R, api) {
       clip.note && h("small",null,clip.note)
     );
   }
-  return { Look, General, Scan, Note, Favorite, Pop, usePreview };
+  return { Look, General, Scan, Note, Pop, usePreview };
 }

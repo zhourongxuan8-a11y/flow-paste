@@ -1,0 +1,64 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), path = require("node:path");
+const {Worker} = require("node:worker_threads");
+const {once} = require("node:events");
+const {randomUUID} = require("node:crypto");
+const root = fs.mkdtempSync(path.resolve("work/search-test-"));
+const worker = new Worker(require.resolve("../out/main/database.js"), {workerData:{root}});
+async function call(method,...args) {
+  worker.postMessage({id:1,method,args});
+  const [r] = await once(worker,"message");
+  if (!r.ok) throw Error(r.error);
+  return r.result;
+}
+async function test(){
+  assert((await once(worker,"message"))[0].ready);
+  const save = (title,text)=>call("librarySave",{kind:"phrase",title,text,tags:[]});
+  const pt = await save("报价","Poderia me informar seus valores para uma parceria?");
+  const es = await save("合作","¿Podrías compartir tus tarifas de colaboración?");
+  const zh = await save("邮寄","请发一下你的收货地址。");
+  const profile = await call("librarySave",{kind:"profile",title:"资料",fields:[{name:"编号",value:"42"}],tags:[]});
+  await call("boardSave",{name:"商务",color:"#102030"});
+  const [board]=await call("boards");
+  const clip=(text)=>({id:randomUUID(),title:text,text,hash:randomUUID(),type:"text",html:"",rtf:"",width:0,height:0,
+    image:"",thumb:"",source:"Test",sourcePath:"",createdAt:Date.now(),copiedAt:Date.now(),bytes:80});
+  const en=clip("Could you share your rates for a collaboration?"), history=clip("unstarred history");
+  await call("seed",[en,history]);
+  await call("pin",[en.id,es],board.id,true);
+  const q={quick:true,search:"报价"};
+  const ids=r=>r.items.map(c=>c.id);
+  const missing=async q=>(await call("semanticMissing",q)).map(c=>c.id).sort();
+  assert.deepEqual(await missing(q),[pt,es,zh,en.id].sort());
+  assert.deepEqual(await missing({library:true,language:"pt"}),[pt]);
+  assert.deepEqual(await missing({boardId:board.id,language:"es"}),[es]);
+  assert.deepEqual(ids(await call("query",{favorites:true,language:"en"})),[en.id]);
+  assert.deepEqual(ids(await call("query",{library:true,language:"zh"})),[zh]);
+  const semanticIds=[es,history.id,profile,pt,en.id];
+  assert.deepEqual(ids(await call("query",{...q,semanticIds})),[pt,es,en.id]);
+  assert.deepEqual(ids(await call("query",{...q,semanticIds,limit:1,offset:1})),[es]);
+  assert.deepEqual(ids(await call("query",{search:"报价",semanticIds})),[pt]);
+  assert.deepEqual(ids(await call("query",{...q,semanticIds,boardId:board.id})),[es,en.id]);
+  assert.deepEqual(ids(await call("query",{...q,semanticIds,language:"pt"})),[pt]);
+  const enriched=await call("query",{...q,semanticIds});
+  assert.equal(enriched.items[0].semanticRank,0);
+  assert.equal(enriched.items[1].language,"es");
+  assert.equal(enriched.items[2].language,"en");
+  assert.deepEqual(ids(await call("query",{...q,language:"es",semanticIds,source:"Test"})),[]);
+  assert.deepEqual(await missing({search:"报价"}),[]);
+  const docs=await call("semanticMissing",q);
+  const vector=new Float32Array(384);vector[0]=1;
+  await call("semanticSave",docs.map(c=>({...c,vector})));
+  assert.deepEqual(await missing(q),[]);
+  assert.deepEqual((await call("semanticRank",{favorites:true,language:"en"},vector)),[en.id]);
+  await call("update",pt,{text:"What is your best price?"});
+  await call("pin",[en.id],board.id,false);
+  await call("semanticSave",docs.map(c=>({...c,vector})));
+  assert.deepEqual(await missing(q),[pt]);
+  assert.deepEqual(await call("semanticRank",{favorites:true,language:"en"},vector),[]);
+  assert.deepEqual(await missing({library:true,language:"en"}),[pt]);
+  assert.deepEqual(ids(await call("query",{quick:true,search:"unstarred"})),[history.id]);
+  console.log("PASS scopes, language, keyword priority, dedup, paging, cache invalidation and stale writes");
+  await call("close");
+}
+test().finally(()=>worker.terminate()).catch(e=>{console.error(e);process.exitCode=1});

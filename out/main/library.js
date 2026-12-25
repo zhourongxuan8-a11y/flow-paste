@@ -12,7 +12,7 @@ function classify(type, text) {
   return "文本";
 }
 function validate(m) {
-  if (!m || !["clip","phrase","profile"].includes(m.kind)) throw Error("无效的卡片类型");
+  if (!m || !["clip","saved","phrase","profile"].includes(m.kind)) throw Error("无效的卡片类型");
   const tags = require("./groups.js").validateTags(m.tags);
   const trigger = (m.trigger || "").trim().toLowerCase();
   if (trigger && (m.kind!=="phrase" || !/^;[a-z0-9]{1,24}$/.test(trigger))) throw Error("缩写请用英文分号加字母或数字，例如 ;dz");
@@ -34,7 +34,7 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
   const clash = db.prepare("SELECT clipId FROM details WHERE triggerKey=? AND clipId<>?");
   const get = db.prepare("SELECT * FROM clips WHERE id=?");
   const decorate = (c,m=read.get(c.id)) => {
-    return {...c,kind:m?.kind || "clip",tags:m?JSON.parse(m.tags):[],trigger:m?.triggerKey || "",fields:m?JSON.parse(m.fields):[],category:classify(c.type,c.text)};
+    return {...c,saved:!!m && m.kind!=="clip",kind:m?.kind==="saved"?"clip":m?.kind || "clip",tags:m?JSON.parse(m.tags):[],trigger:m?.triggerKey || "",fields:m?JSON.parse(m.fields):[],category:classify(c.type,c.text)};
   };
   function set(id,m,importing=false) {
     const {kind,tags,trigger,fields}=validate(m);
@@ -43,15 +43,16 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
       if (!importing) throw Error("这个缩写已被使用");
       key="";
     }
-    write.run(id,kind,JSON.stringify(tags),key,JSON.stringify(fields));
+    const storedKind=kind==="clip" && (m.saved || read.get(id)?.kind==="saved")?"saved":kind;
+    write.run(id,storedKind,JSON.stringify(tags),key,JSON.stringify(fields));
   }
   const saveTransaction = db.transaction((m,written)=>{
     const meta=validate(m);
     const id=m.id || randomUUID(), prev=m.id && get.get(id);
     if (m.id && !prev) throw Error("卡片已删除");
     if (meta.kind==="clip") {
-      if (!prev || (read.get(id)?.kind || "clip")!=="clip") throw Error("卡片类型不匹配");
-      set(id,meta);
+      if (!prev || !["clip","saved"].includes(read.get(id)?.kind || "clip")) throw Error("卡片类型不匹配");
+      set(id,{...meta,saved:meta.tags.length>0});
       return id;
     }
     const text=meta.kind==="profile"?meta.fields.map(f=>f.name+"："+f.value).join("\n"):m.text;
@@ -59,7 +60,7 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
 
     const now=Date.now(), title=m.title.trim().slice(0,160)||text.split("\n")[0].slice(0,100);
     const existing=prev?.type==="text" && prev.image && read.get(id)?.kind==="phrase";
-    if(m.picture && (meta.kind!=="phrase" || (prev && !existing))) throw Error("请从新建常用语添加图片");
+    if(m.picture && (meta.kind!=="phrase" || (prev && !existing))) throw Error("请从新建模板添加图片");
     let image="",thumb="",width=0,height=0,png,small;
     if(m.picture){
       png=Buffer.from(m.picture.png);
@@ -75,18 +76,18 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
     }
     const hash=png ? createHash("sha256").update(JSON.stringify(["phrase",text])).update(png).digest("hex")
       : createHash("sha256").update(JSON.stringify(["text",text,"",""])).digest("hex");
-    if (db.prepare("SELECT 1 FROM clips WHERE hash=? AND id<>?").get(hash,id)) throw Error("内容已存在，请在原卡片上编辑或转为常用语");
+    if (db.prepare("SELECT 1 FROM clips WHERE hash=? AND id<>?").get(hash,id)) throw Error("内容已存在，请在原卡片上编辑或转为模板");
     const bytes=Buffer.byteLength(text)+(png?.length||0)+(small?.length||0);
     if (db.prepare("SELECT COALESCE(SUM(bytes),0) n FROM clips").get().n+bytes-(prev?.bytes||0)>settings().maxBytes) throw Error("存储空间不足");
-    const source=meta.kind==="phrase"?(png?"图文常用语":"常用语"):"资料卡";
+    const source=meta.kind==="phrase"?(png?"图文模板":"模板"):"资料卡";
     if (prev) {
-      if (prev.type==="image") throw Error("图片不能转为常用语");
+      if (prev.type==="image") throw Error("图片不能转为模板");
       db.prepare("UPDATE clips SET title=?,text=?,type='text',source=?,hash=?,bytes=?,html='',rtf='',image=?,thumb=?,width=?,height=? WHERE id=?").run(title,text,source,hash,bytes,image,thumb,width,height,id);
     } else insert.run({id,type:"text",title,text,source,hash,bytes,html:"",rtf:"",image,thumb,width,height,sourcePath:"",createdAt:now,copiedAt:now});
     set(id,meta);
     if(meta.kind==="phrase"){
       const result=extra.resolve(text,[id]);
-      if(png && (meta.trigger || result.includes("{{光标}}")))throw Error("图文常用语不支持缩写和光标定位");
+      if(png && (meta.trigger || result.includes("{{光标}}")))throw Error("图文模板不支持缩写和光标定位");
       if(meta.trigger&&(result.length>10000||/\{\{[^{}]+\}\}/.test(result.replace("{{光标}}",""))))throw Error("缩写只支持固定文本、固定引用和一个光标位置");
     }
     if (m.folder !== undefined) groups.assign(id, m.folder);
@@ -134,11 +135,21 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
     const meta=new Map(db.prepare("SELECT * FROM details WHERE clipId IN ("+marks+")").all(...items.map(c=>c.id)).map(m=>[m.clipId,m]));
     return items.map(c=>decorate(c,meta.get(c.id)||null));
   }
-  return {save,set,arrange,decorate,decoratePage,
+  const keep=db.transaction((ids,value)=>{
+    const stale=db.prepare("DELETE FROM e5 WHERE clipId=?");
+    const drop=db.prepare("UPDATE details SET kind='clip' WHERE clipId=? AND kind='saved'");
+    for(const id of ids){
+      const meta=read.get(id);
+      if(value){
+        if(!meta || meta.kind==="clip")set(id,{kind:"clip",saved:true,tags:JSON.parse(meta?.tags||"[]")});
+      }else if(drop.run(id).changes)stale.run(id);
+    }
+  });
+  return {save,set,keep,arrange,decorate,decoratePage,
     triggers:()=>db.prepare("SELECT triggerKey AS key,text FROM details JOIN clips ON clips.id=details.clipId WHERE triggerKey<>\x27\x27").all().flatMap(row=>{try{const text=extra.resolve(row.text);return text.length<=10000&&!/\{\{[^{}]+\}\}/.test(text.replace("{{光标}}",""))?[{key:row.key,text}]:[]}catch{return []}}),
     exportMeta(c){
       const m=decorate(c);
-      return {...extra.extra.get(c.id),kind:m.kind,tags:m.tags,fields:m.fields,trigger:m.trigger,layout:positions.all(c.id)};
+      return {...extra.extra.get(c.id),kind:m.saved && m.kind==="clip"?"saved":m.kind,tags:m.tags,fields:m.fields,trigger:m.trigger,layout:positions.all(c.id)};
     },
     restore(c,id,map,existing){
       const m=c.meta;
@@ -147,12 +158,12 @@ module.exports = function library(db, insert, settings, extra, root, groups) {
       if(!existing)extra.meta(id,m);
       if(m.kind==="profile" && m.fields.map(f=>f.name+"："+f.value).join("\n")!==c.text)throw Error("无效的资料卡");
       if(m.kind==="clip"&&!m.tags.length&&!m.layout.length)return;
-      if (m.kind!=="clip" && c.type!=="text") throw Error("无效的资料");
+      if (["phrase","profile"].includes(m.kind) && c.type!=="text") throw Error("无效的资料");
       if (!existing) {
         set(id,m,true);
       } else {
         const local=decorate(get.get(id));
-        const merged=[...new Set([...local.tags,...m.tags])].slice(0,20);
+        const merged=[...new Set([...local.tags,...m.tags])];
         if(local.kind==="clip" && m.kind!=="clip") set(id,{...m,tags:merged},true);
         else set(id,{...local,tags:merged},true);
       }

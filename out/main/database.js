@@ -76,7 +76,14 @@ const extra={};
 const groups = require("./groups.js").groups(db);
 const library = require("./library.js")(db,insert,settings,extra,root,groups);
 Object.assign(extra,require("./extras.js")(db,settings,imagesGC));
+const smart = require("./semantic-db.js").create(db);
 const methods = {
+  keep:library.keep,
+  tagCounts(q){return methods.query({...q,library:true},"counts")},
+  semanticSave:smart.semanticSave,
+  semanticMissing(q){return methods.query(q,"missing")},
+  semanticRank(q,vector){return methods.query(q,"rank",vector)},
+  clearVectors(){db.prepare("DELETE FROM e5").run()},
   note:extra.note, used:extra.used, star:extra.star, undo:extra.undo,
   ocrNext:extra.ocrNext,ocrText:extra.ocrText,ocrSave:extra.ocrSave,
   librarySave:library.save, arrange:library.arrange, triggers:library.triggers,
@@ -89,9 +96,18 @@ const methods = {
     if ("retentionDays" in patch || "maxBytes" in patch) cleanup();
     return settings();
   },
-  query(q) {
+  query(q,mode,vector) {
+    if(mode && !smart.scoped(q))return [];
+    const rankArgs=[];
+    let rankField="";
     const conditions = [], args = [];
     if(q.library) conditions.push("id IN (SELECT clipId FROM details WHERE kind!='clip')");
+    if(q.library && q.usage==="recent")conditions.push("id IN (SELECT id FROM extras WHERE lastUsed>0)");
+    if(q.library && q.usage==="frequent")conditions.push("id IN (SELECT id FROM extras WHERE uses>0)");
+    for(const tag of q.tags||[]){
+      conditions.push("id IN (SELECT d.clipId FROM details d,json_each(d.tags) j WHERE j.value=? OR instr(j.value,?||'/')=1)");
+      args.push(tag,tag);
+    }
     if(q.tag){
       conditions.push("id IN (SELECT d.clipId FROM details d,json_each(d.tags) j WHERE j.value=? OR instr(j.value,?||'/')=1)");
       args.push(q.tag,q.tag);
@@ -104,7 +120,8 @@ const methods = {
       conditions.push("category(type,substr(text,1,2048))=?");
       args.push(q.category);
     }
-    if (q.search?.trim()) {
+    if ((!mode || mode==="counts") && q.search?.trim()) {
+      const start=args.length;
       const term = "%" + q.search.trim().replace(/^[#＃](?=.)/,"").replaceAll("／","/").replace(/[!%_]/g, "!$&") + "%";
       conditions.push("(text LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!' OR source LIKE ? ESCAPE '!' OR id IN (SELECT clipId FROM details WHERE tags LIKE ? ESCAPE '!' OR triggerKey LIKE ? ESCAPE '!'))");
       args.push(term, term, term, term, term);
@@ -116,7 +133,15 @@ const methods = {
         extended.push("id IN (SELECT id FROM spellings WHERE terms LIKE ?)","id IN (SELECT p.clipId FROM pins p JOIN boards b ON b.id=p.boardId WHERE spell(b.name) LIKE ?)");
         args.push(term,term);
       }
-      conditions.push("("+[match,...extended].join(" OR ")+")");
+      const keyword="("+[match,...extended].join(" OR ")+")";
+      if(q.semanticIds?.length && smart.scoped(q)){
+        const ranked=smart.combine(keyword);
+        const ids=JSON.stringify(q.semanticIds);
+        rankArgs.push(...args.slice(start),ids);
+        rankField=ranked.field;
+        conditions.push(ranked.match);
+        args.push(ids);
+      }else conditions.push(keyword);
     }
     if (q.type) {
       conditions.push("type=?");
@@ -134,13 +159,28 @@ const methods = {
       conditions.push("id IN (SELECT p.clipId FROM boards parent JOIN boards b ON b.scope=parent.scope AND (b.id=parent.id OR instr(b.name,parent.name||'/')=1) JOIN pins p ON p.boardId=b.id WHERE parent.id=?)");
       args.push(q.boardId);
     }
+    smart.filter(q,conditions,args,mode==="counts"?null:mode);
     const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
+    if(mode==="counts"){
+      const counts=new Map();
+      for(const {tags} of db.prepare("SELECT tags FROM details WHERE tags!='[]' AND clipId IN (SELECT id FROM clips "+where+")").iterate(...args)){
+        const seen=new Set();
+        for(const name of JSON.parse(tags)){
+          const parts=name.split("/");
+          for(let i=1;i<=parts.length;i++)seen.add(parts.slice(0,i).join("/"));
+        }
+        for(const name of seen)counts.set(name,(counts.get(name)||0)+1);
+      }
+      return Object.fromEntries(counts);
+    }
+    if(mode)return smart.index(where,args,vector);
     const total = q.quick ? 0 : db.prepare(`SELECT COUNT(*) AS count FROM clips ${where}`).get(...args).count;
     const join = q.boardId ? "LEFT JOIN layout l ON l.clipId=clips.id AND l.boardId=?" : "";
     const frequent=q.frequent ? "coalesce((SELECT uses FROM extras WHERE extras.id=clips.id),0) DESC," : "";
-    const order = q.boardId ? "coalesce(l.top,(SELECT star FROM extras WHERE extras.id=clips.id AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id AND boardId=?)),0) DESC,"+frequent+"l.rank IS NULL,l.rank," : (db.prepare("SELECT 1 FROM extras WHERE star=1 LIMIT 1").get()?"coalesce((SELECT star FROM extras WHERE extras.id=clips.id),0) DESC,":"")+frequent;
+    const order = q.library && ["recent","frequent"].includes(q.usage)?
+      (q.usage==="recent"?"(SELECT lastUsed FROM extras WHERE id=clips.id) DESC,":"(SELECT uses FROM extras WHERE id=clips.id) DESC,"):q.boardId ? "coalesce(l.top,(SELECT star FROM extras WHERE extras.id=clips.id AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id AND boardId=?)),0) DESC,"+frequent+"l.rank IS NULL,l.rank," : (db.prepare("SELECT 1 FROM extras WHERE star=1 LIMIT 1").get()?"coalesce((SELECT star FROM extras WHERE extras.id=clips.id),0) DESC,":"")+frequent;
     const fields = !q.summary&&!q.quick?"clips.*":q.quick ? "id,title,type,source" : "id,type,title,text,thumb,image,width,height,source,copiedAt,bytes,html!='' html,rtf!='' rtf";
-    const items = db.prepare("SELECT "+fields+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+order+"copiedAt DESC,id DESC LIMIT ? OFFSET ?").all(...(q.boardId?[q.boardId,q.boardId]:[]),...args, Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    const items = db.prepare("SELECT "+fields+rankField+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+(rankField?"semanticRank,":"")+order+"copiedAt DESC,id DESC LIMIT ? OFFSET ?").all(...rankArgs,...(q.boardId?[q.boardId]:[]),...args,...(q.boardId?[q.boardId]:[]), Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
     if(q.quick) return {total:items.length,items};
     if (items.length) {
       const rowsById = new Map(items.map(row => {row.boardIds = [];return [row.id,row]}));
@@ -163,7 +203,7 @@ const methods = {
     }
     const s = settings();
     const pinned = db.prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM clips WHERE EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id) OR EXISTS(SELECT 1 FROM details WHERE clipId=clips.id AND kind!='clip')").get().bytes;
-    if (clip.bytes > s.maxBytes || pinned + clip.bytes > s.maxBytes) throw new Error("收藏已占满空间或内容过大，请提高空间上限或清理收藏");
+    if (clip.bytes > s.maxBytes || pinned + clip.bytes > s.maxBytes) throw new Error("常用内容已占满空间或内容过大，请提高空间上限或清理常用");
     insert.run(clip);
     cleanup(false);
     return { id: clip.id, duplicate: false };
@@ -173,7 +213,7 @@ const methods = {
     if (!clip) throw new Error("记录不存在");
     if (patch.title !== void 0) clip.title = patch.title.trim().slice(0, 160) || "未命名";
     if (patch.text !== void 0) {
-      if (clip.kind==="phrase" && clip.image) throw Error("请在常用语编辑器中修改图文");
+      if (clip.kind==="phrase" && clip.image) throw Error("请在模板编辑器中修改图文");
       if (clip.type === "image") throw new Error("图片不支持文本编辑");
       clip.text = patch.text;
       clip.html = "";
@@ -185,7 +225,7 @@ const methods = {
       if (collision) throw new Error("相同内容已存在，请使用已有记录");
     }
     db.transaction(() => {
-      if (patch.tags !== undefined) library.set(id,{...clip,tags:patch.tags});
+      if (patch.tags !== undefined) library.set(id,{...clip,saved:clip.saved||patch.tags.length>0,tags:patch.tags});
       db.prepare("UPDATE clips SET title=@title,text=@text,html=@html,rtf=@rtf,type=@type,hash=@hash,bytes=@bytes WHERE id=@id").run(clip);
     })();
     if (patch.text !== void 0) cleanup(false);
@@ -229,6 +269,12 @@ const methods = {
     db.close();
   }
 };
+if(db.prepare("SELECT 1 FROM boards WHERE scope IN ('library','favorite') LIMIT 1").get()){
+  let file=node_path.join(root,"before-unified-library.pastebackup");
+  if(node_fs.existsSync(file))file=node_path.join(root,"before-unified-library-"+Date.now()+".pastebackup");
+  methods.exportData(file);
+  groups.unify();
+}
 cleanup(false);
 let indexTimer;
 function warm(){if(db.open&&extra.index(60)===60)indexTimer=setTimeout(warm,30)}
@@ -237,7 +283,7 @@ node_worker_threads.parentPort.on("message", ({ id, method, args }) => {
   try {
     if (!Object.prototype.hasOwnProperty.call(methods, method)) throw new Error("未知数据操作");
     node_worker_threads.parentPort.postMessage({ id, ok: true, result: methods[method](...args) });
-    if(["add","librarySave","importData","update","undo"].includes(method)){clearTimeout(indexTimer);indexTimer=setTimeout(warm,300)}
+    if(["add","librarySave","importData","importLibrary","update","undo"].includes(method)){clearTimeout(indexTimer);indexTimer=setTimeout(warm,300)}
   } catch (e) {
     node_worker_threads.parentPort.postMessage({ id, ok: false, error: e instanceof Error ? e.message : "数据库操作失败" });
   }

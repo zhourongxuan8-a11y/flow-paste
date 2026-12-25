@@ -1,6 +1,5 @@
 // Paths are metadata only. Never rewrite the text sent to the clipboard.
-export const labels = {library:"常用分类", favorite:"收藏分组", tag:"标签"};
-const allNames = {library:"全部常用", favorite:"全部收藏", tag:"全部已打标签"};
+export const labels = {tag:"标签"};
 const path = s => s.trim().split(/[/／]/).map(x=>x.trim()).join("/");
 const complete = s => s.split("/").filter(Boolean).join("/");
 const tagName = s => path(s.replace(/^\s*[#＃]/,""));
@@ -14,7 +13,6 @@ export function groups(React, api) {
   const icons = {
     history:"M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2",
     library:"M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 4v-5a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3ZM8 9h8m-8 4h5",
-    favorite:"M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4Z",
     tag:"M4 3h8l9 9a2 2 0 0 1 0 3l-6 6a2 2 0 0 1-3 0l-9-9V4a1 1 0 0 1 1-1Zm4 4a1 1 0 1 0 0 2 1 1 0 1 0 0-2Z",
     down:"m6 9 6 6 6-6", check:"m5 12 4 4L19 6", plus:"M5 12h14M12 5v14",
     search:"M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
@@ -66,19 +64,8 @@ export function groups(React, api) {
         btn("#"+t,()=>add([t]),i===active?"active":"",{key:t,title:t,onMouseDown:e=>e.preventDefault()}))),
       h("small",{className:"tool-hint"},"用 / 分级，多个标签可写成 #项目/活动 #待跟进"));
   }
-  function Folder({value,change,options}) {
-    const [open,toggle]=state(false);
-    const term = path(value).toLowerCase();
-    const matches = options.filter(b=>b.name.toLowerCase().includes(term)).slice(0,8);
-    return h("div",{className:"tool-field",onBlur:e=>{if(!e.currentTarget.contains(e.relatedTarget))toggle(false)}},
-      "常用分类",h("input",{"aria-label":"常用分类",placeholder:"可选，输入 工作/回复 直接新建",value,maxLength:240,
-        onFocus:()=>toggle(true),onChange:e=>{change(e.target.value);toggle(true)}}),
-      open && !!matches.length && h("div",{className:"tag-suggest"},matches.map(b=>
-        btn(b.name,()=>{change(b.name);toggle(false)},"",{key:b.id,title:b.name}))));
-  }
-  // Search shows full paths, even for descendants of collapsed nodes.
-  function Tree({items,scope,selected,onPick,edit,drop,checked,search=""}) {
-    const [expanded,expand]=state(()=>new Set(items.filter(b=>selected?.startsWith(b.name+"/") || b.name===selected).map(b=>b.name)));
+  function Tree({items,scope,selected,onPick,edit,search=""}) {
+    const [expanded,expand]=state(()=>new Set(items.filter(b=>selected.some(t=>t.startsWith(b.name+"/") || b.name===t)).map(b=>b.name)));
     const [menu,setMenu]=state(null);
     const listRef=ref();
     effect(()=>{
@@ -107,33 +94,27 @@ export function groups(React, api) {
         };
         const select=()=>{
           if(branch && !term && !open) toggle();
-          onPick(b,branch && !term && !checked && (!open || selected!==name));
+          onPick(b);
         };
-        const drag=drop ? {
-          onDragOver:e=>{e.preventDefault();e.currentTarget.classList.add("over");if(branch&&!open)toggle()},
-          onDragLeave:e=>e.currentTarget.classList.remove("over"),
-          onDrop:e=>drop(e,b.id)
-        }:{};
         return h(React.Fragment,{key:b.id||name},
-          h("div",{className:"tree-row"+(selected===name?" chosen":""),style:{paddingLeft:Math.min(8,level)*14+3},
-            onContextMenu:e=>{if(edit){e.preventDefault();setMenu(managing?null:name)}},...drag},
+          h("div",{className:"tree-row"+(selected.includes(name)?" chosen":""),style:{paddingLeft:Math.min(8,level)*14+3},
+            onContextMenu:e=>{if(edit){e.preventDefault();setMenu(managing?null:name)}}},
             branch && !term ? btn(h(Icon,{name:"down",size:14}),toggle,"tree-arrow",{"aria-expanded":open,"aria-label":(open?"收起":"展开")+name})
               : h("i",{className:"tree-space"}),
-            btn(h(React.Fragment,null,scope==="tag"?h("b",null,"#"):h("i",{className:"board-dot",style:{background:b.color}}),
+            btn(h(React.Fragment,null,h("b",null,"#"),
               h("span",null,term || !level?name:name.split("/").at(-1)),
-              h("small",null,checked?.includes(b.id)?"✓":b.count)),select,"tree-name",{title:name}),
+              h("small",null,(selected.includes(name)?"✓ ":"")+b.count)),select,"tree-name",{title:name,"aria-pressed":selected.includes(name)}),
             edit && btn("···",()=>setMenu(managing?null:name),"tree-more",{"aria-label":"管理"+name,"aria-expanded":managing})),
           managing && edit && h("div",{className:"tree-options"},
             btn("＋ 下级",()=>edit({scope,prefix:name+"/",color:b.color})),
             btn("改名 / 移动",()=>edit({...b,from:name})),
-            scope!=="tag" && [-1,1].map(dir=>btn(dir===1?"↓":"↑",()=>api.boardMove(b.id,dir),"",{key:dir,title:dir===1?"下移":"上移"})),
             btn("移除",()=>edit({...b,from:name,deleting:true}),"danger")),
           open && branch && !term && walk(name,level+1));
       });
     }
     return h("div",{className:"tree-list",ref:listRef},walk("",0));
   }
-  function Panel({scope,app,selected,pick,edit,drop,anchor}) {
+  function Panel({scope,app,selected,pick,edit,query,empty:unmarked,anchor}) {
     const [search,setSearch]=state("");
     // Keep keyboard navigation within the open menu until selection or Escape.
     function menuKeys(e) {
@@ -143,10 +124,15 @@ export function groups(React, api) {
       e.preventDefault();
       controls[(controls.indexOf(e.target)+direction+controls.length)%controls.length]?.focus();
     }
-    const items = scope==="tag" ? app.tagGroups
-      : scope==="library" ? app.folders : app.boards;
+    const [counts,setCounts]=state({});
+    effect(()=>{
+      let active=true;
+      api.tagCounts(query).then(data=>{if(active)setCounts(data)}).catch(()=>{if(active)setCounts({})});
+      return ()=>{active=false};
+    },[app,JSON.stringify(query)]);
+    const items=app.tagGroups.map(b=>({...b,count:Object.hasOwn(counts,b.name)?counts[b.name]:0}));
     const option = (text,empty=false)=>{
-      const active = selected===(empty?null:"");
+      const active = empty?unmarked:!selected.length&&!unmarked;
       return btn(h(React.Fragment,null,h(Icon,{name:empty?"empty":"all",size:15}),text,
         active && h(Icon,{name:"check",size:15})),()=>pick(null,false,empty),"group-option",{"aria-pressed":active,autoFocus:!items.length});
     };
@@ -159,9 +145,9 @@ export function groups(React, api) {
           onKeyDown:e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing)e.currentTarget.closest(".group-panel").querySelector(".tree-name")?.click()}})),
       h("div",{className:"group-body"},
         !search.trim() && h("div",{className:"group-options"},
-          option(allNames[scope]),scope!=="favorite" && items.length>0 && option(scope==="library"?"未分类":"无标签",true)),
-        items.length>0 && h(Tree,{items,scope,selected,onPick:pick,edit,drop:scope==="favorite"?drop:null,search})),
+          option("全部标签"),items.length>0 && option("无标签",true)),
+        items.length>0 && h(Tree,{items,scope,selected,onPick:pick,edit,search})),
       btn(h(React.Fragment,null,h(Icon,{name:"plus"}),"新建"+labels[scope]),()=>edit({scope}),"group-new"));
   }
-  return {Tags,Folder,Tree,Panel,Icon};
+  return {Tags,Panel,Icon};
 }

@@ -407,7 +407,7 @@ async function checkUpdates(manual=false){
       if(manual)await updatePrompt("已是最新版本","Flow Paste "+currentVersion);
       return;
     }
-    const detail="当前版本 "+currentVersion+"  ·  下载约 "+Math.ceil(asset.size/1048576)+" MB\n更新保留本机历史、常用语、图片和设置。下载完成后可选择重启时间。";
+    const detail="当前版本 "+currentVersion+"  ·  下载约 "+Math.ceil(asset.size/1048576)+" MB\n更新保留本机历史、常用内容、图片和设置。下载完成后可选择重启时间。";
     if(!await updatePrompt("发现新版本 "+asset.version,detail,"下载更新"))return;
     started=true;
     stage="下载或校验未通过，已取消更新。请稍后重试。";
@@ -476,9 +476,9 @@ async function state() {
   const compare = new Intl.Collator("zh-CN",{numeric:true}).compare;
   tagGroups.sort((a,b)=>compare(a.name,b.name));
   stats.tags = tagGroups.map(b=>b.name);
-  return { folders:boards.filter(b=>b.scope==="library"), tagGroups,
+  return { tagGroups,
     quickRegistered, paused, bridgeReady: bridge.ready, warning: warning || shortcut.error,
-    shortcut, settings, stats, boards:boards.filter(b=>b.scope==="favorite") };
+    shortcut, settings, stats };
 }
 function panelBounds(target, current = false) {
   const display = target?.workArea ? target : current ? electron.screen.getDisplayMatching(window.getBounds()) : target?.width ? electron.screen.getDisplayMatching(electron.screen.screenToDipRect(null, target)) : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
@@ -719,15 +719,21 @@ function ids(value) {
   if (!Array.isArray(value) || value.length > 1e4) throw new Error("选择无效");
   return value.map((id) => string(id, 100));
 }
+const semantic=require("./semantic.js").service({
+  root,electron,notify,call:(...a)=>store.call(...a),enabled:()=>settings.semantic,
+  owner:()=>window,visible:()=>window?.isVisible(),save:semantic=>saveSettings({semantic})
+});
 function validateQuery(value) {
   if (!value || typeof value !== "object") throw new Error("查询无效");
   const q = value;
   if (q.search !== void 0) string(q.search, 1e3);
   if (q.source !== void 0) string(q.source);
-  if (q.boardId !== void 0) string(q.boardId, 100);
   if (q.type && !["text", "link", "image"].includes(q.type)) throw new Error("类型无效");
   for (const key of ["since", "offset", "limit"]) if (q[key] !== void 0 && (!Number.isFinite(q[key]) || q[key] < 0)) throw new Error("查询范围无效");
-  return { summary:true,frequent:!!settings.frequent,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), tag:string(q.tag||"",240), tagged:!!q.tagged, untagged:!!q.untagged, unfiled:!!q.unfiled, favorites:!!q.favorites, search: q.search, source: q.source, boardId: q.boardId, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
+  return { language:["zh","en","pt","es"].includes(q.language)?q.language:"",
+    semanticIds:settings.semantic && Array.isArray(q.semanticIds)?ids(q.semanticIds.slice(0,12)):[],
+    tags:Array.isArray(q.tags)?q.tags.map(t=>string(t,240)):[], usage:["recent","frequent"].includes(q.usage)?q.usage:"",
+    summary:true,frequent:!!settings.frequent,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), untagged:!!q.untagged, search: q.search, source: q.source, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
 }
 let settingsWrites = Promise.resolve();
 async function saveSettings(patch) {
@@ -741,7 +747,7 @@ async function applySettings(patch) {
   if (!patch || typeof patch !== "object") throw new Error("设置无效");
   if (["cards","compact","list"].includes(patch.browseMode)) next.browseMode=patch.browseMode;
   if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
-  for(const k of ["autoOcr","frequent","hoverPreview","autoUpdate"])if(k in patch)next[k]=patch[k]===true;
+  for(const k of ["autoOcr","frequent","hoverPreview","autoUpdate","semantic"])if(k in patch)next[k]=patch[k]===true;
   if([100,300,500].includes(patch.edgeDelay))next.edgeDelay=patch.edgeDelay;
   if(Array.isArray(patch.hiddenParts))next.hiddenParts=["brand","source","time","size","footer","icons"].filter(k=>patch.hiddenParts.includes(k));
   if (patch.expand !== undefined) next.expand = patch.expand === true;
@@ -801,12 +807,12 @@ async function backup(action) {
       const answer = await dialog.showMessageBox(window, {
         type:"question", buttons:["合并导入","取消"], defaultId:1, cancelId:1,
         message:"将可信备份合并到本机？",
-        detail:"重复内容保留本机标题，同名分组合并。普通历史按本机保留期限导入。"
+        detail:"重复内容保留本机标题，同名标签合并，旧分组转为标签。普通历史按本机保留期限导入。"
       });
       if (answer.response !== 0) return null;
     }
-    const stats = await store.call(importing ? "importData" : "exportData", file);
-    if (importing) {updateExpansion();desktop?.schedule();notify("data");}
+    const stats = await store.call(importing ? "importLibrary" : "exportData", file);
+    if (importing) {updateExpansion();desktop?.schedule();notify("semanticChanged");notify("data");}
     return stats;
   } finally { transferring = false; }
 }
@@ -858,6 +864,16 @@ function setupIPC() {
         if(op==="star"){const star=await store.call("star",id);notify("data");return star}
         throw Error("未知操作");
       }
+      case "semantic":{
+        if(args[0]==="search")return semantic.search(validateQuery(args[1]));
+        if(args[0]==="stop")return semantic.cancel();
+        if(args[0]==="import"){
+          if(transferring)throw Error("请稍后再试");
+          transferring=true;
+          try{return await semantic.manage("import")}finally{transferring=false}
+        }
+        return semantic.manage(args[0]);
+      }
       case "checkUpdates": return checkUpdates(true);
       case "quick": return showPanel(true);
       case "output": {
@@ -880,11 +896,13 @@ function setupIPC() {
         }finally{transferring=false}
       }
       case "librarySave": {
+        if(!["clip","phrase","profile"].includes(args[0]?.kind))throw Error("无效的卡片类型");
+        delete args[0].boardId;
+        delete args[0].folder;
         if(args[0].picture)args[0].picture=phrasePicture(args[0].picture);
         const key=await store.call("librarySave",args[0]);
-        updateExpansion();desktop.syncCards();notify("data");return key;
+        updateExpansion();desktop.syncCards();notify("semanticChanged");notify("data");return key;
       }
-      case "arrange": await store.call("arrange",...args.slice(0,3).map(v=>string(v,100)));break;
       case "dragImage": {
         const clip=await store.call("get",string(args[0],100));
         if(clip?.type!=="image" || !/^[a-f0-9-]+\.png$/.test(clip.image))throw Error("找不到图片");
@@ -895,6 +913,11 @@ function setupIPC() {
       case "backup": return backup(args[0]);
       case "state":
         return state();
+      case "tagCounts":
+        return store.call("tagCounts",validateQuery(args[0]));
+      case "keep":
+        await store.call("keep",ids(args[0]),args[1]===true);
+        break;
       case "query":
         return store.call("query", validateQuery(args[0]));
       case "get":
@@ -910,23 +933,12 @@ function setupIPC() {
         break;
       case "boardSave": {
         const b = args[0];
-        if (!b || typeof b !== "object") throw new Error("分组无效");
+        if (b?.scope!=="tag") throw new Error("标签无效");
         const name = string(b.name, 240).trim(), color = string(b.color, 7);
         if (!name || !/^#[\da-f]{6}$/i.test(color)) throw new Error("请输入名称并选择颜色");
         await store.call("boardSave", { scope:b.scope, from:b.from ? string(b.from,240) : undefined, deleting:!!b.deleting, id: b.id ? string(b.id, 100) : void 0, name, color });
         break;
       }
-      case "boardDelete":
-        await store.call("boardDelete", string(args[0], 100));
-        break;
-      case "boardMove":
-        if (![1, -1].includes(args[1])) throw new Error("顺序无效");
-        await store.call("boardMove", string(args[0], 100), args[1]);
-        break;
-      case "pin":
-        if (typeof args[2] !== "boolean") throw new Error("收藏状态无效");
-        await store.call("pin", ids(args[0]), string(args[1], 100), args[2]);
-        break;
       case "paste":
         return pasteClip(string(args[0], 100), !!args[1], !!args[2]);
       case "settings":
@@ -989,6 +1001,7 @@ function setupIPC() {
         throw new Error("不支持的操作");
     }
     if(["remove","update","clearHistory"].includes(method))desktop.syncCards();
+    notify("semanticChanged");
     notify("data");
   });
 }
@@ -1057,6 +1070,7 @@ async function run() {
     webPreferences: { preload: node_path.join(__dirname, "../preload/index.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
   window.on("hide", schedulePanelIdle);
+  window.on("hide", semantic.cancel);
   window.on("show", wakePanel);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -1102,7 +1116,9 @@ async function run() {
     if (window.isVisible()) window.setBounds(panelBounds(null, true));
   });
   if (process.env.ELECTRON_RENDERER_URL && !electron.app.isPackaged) await window.loadURL(process.env.ELECTRON_RENDERER_URL);
-  else await window.loadFile(node_path.join(__dirname, "../renderer/index.html"));
+  else {
+    await window.loadFile(node_path.join(__dirname, "../renderer/index.html"));
+  }
   setInterval(() => {
     void store.call("cleanup").then(removed => {if(removed)notify("data")}).catch(() => report("历史清理失败，请检查存储空间"));
   }, 36e5).unref();
@@ -1120,7 +1136,7 @@ async function run() {
 async function runSelfTest() {
   const { selfTest } = await Promise.resolve().then(() => require("./chunks/selftest-BcnHpp9S.js"));
   try {
-    await selfTest({ store, bridge, window, state, readCapture, pasteClip, showPanel, root, testMetrics, notify, setPaused: (value) => {
+    await selfTest({ installModel:semantic.install, store, bridge, window, state, readCapture, pasteClip, showPanel, root, testMetrics, notify, setPaused: (value) => {
       paused = value;
     }, setSettings: (patch) => saveSettings(patch) });
     quitting = true;
@@ -1149,6 +1165,7 @@ else {
 }
 electron.app.on("before-quit", () => {
   quitting = true;
+  semantic.stop();
   stopExpansion();
   desktop?.stop();
   bridge?.stop();

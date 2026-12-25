@@ -58,3 +58,14 @@
 !/scripts/test-edge.cjs
 !/scripts/test-motion.mjs
 !/scripts/test-updates.cjs
+!/out/main/encoder.js
+!/out/main/language-data.js
+!/out/main/semantic-db.js
+!/scripts/test-semantic.cjs
+!/scripts/test-e5.cjs
+!/scripts/semantic-runtime.cjs
+!/scripts/runtime-hashes.json
+!/out/main/semantic-worker.js
+!/out/main/semantic.js
+!/out/renderer/semantic.js
+!/scripts/test-library.cjs

@@ -92,7 +92,7 @@ module.exports = ({ db, root, insert, settings, library, groups }) => {
       throw error;
     }
   }
-  function importData(file) {
+  function importData(file,unified=false) {
     const fd = fs.openSync(file, "r");
     const written = [];
     try {
@@ -173,6 +173,7 @@ module.exports = ({ db, root, insert, settings, library, groups }) => {
           library.restore(c,id,map,!!match);
         }
         input.verify();
+        if(unified)groups.unify();
         return { count, duplicates, expired, pins, boards:addedBoards };
       })();
     } catch (error) {
@@ -181,5 +182,5 @@ module.exports = ({ db, root, insert, settings, library, groups }) => {
       throw error;
     } finally { fs.closeSync(fd); }
   }
-  return { exportData, importData };
+  return { exportData, importData, importLibrary:file=>importData(file,true) };
 };

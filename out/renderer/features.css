@@ -201,7 +201,7 @@
 
 /* Text switches collections. The chevron has a separate hit area. */
 .app .boards { gap:7px; scrollbar-width:none }
-.app.docked .boards { display:grid; grid-template-columns:.86fr repeat(3,1fr); gap:3px }
+.app.docked .boards { display:grid; grid-template-columns:1fr 1fr; gap:3px }
 .nav-item { position:relative; display:flex; align-items:center; justify-content:center; color:var(--body); flex:none; height:39px }
 .nav-item.current { color:var(--accent-ink) }
 .nav-item.current::after { content:""; position:absolute; bottom:0; width:32px; height:2px; background:var(--accent); border-radius:2px; pointer-events:none }
@@ -291,3 +291,44 @@
   .group-option { width:auto; gap:6px }
   .tree-name { height:29px }
 }
+.app .semantic-language { flex:none; cursor:pointer; font-family:inherit; font-size:12px; font-weight:500; background:var(--accent-soft); color:var(--accent-ink); border:0; border-radius:7px; padding:4px 5px; max-width:91px; width:auto }
+.app .semantic-language option { color:var(--text); background:var(--panel,Canvas) }
+.app .collection-head .semantic-language { margin-inline:12px; font-size:11px }
+.app .collection-head:has(.semantic-language) .result-count { max-width:38vw; overflow:hidden; text-overflow:ellipsis }
+.app .search-box input,.quick-view header input { min-width:0 }
+@media(max-width:480px) { .app .collection-head .semantic-language { margin-inline:6px } }
+@media(min-width:1250px) { .app:not(.docked) .search-box { width:270px } }
+.setting-row.semantic-settings { display:block; padding:0; scroll-margin-block:10px }
+.semantic-toggle { display:grid; grid-template-columns:1fr auto; width:100%; padding:14px 0; gap:5px 12px; text-align:left; color:var(--text) }
+.semantic-toggle strong span { margin-left:10px; font-weight:400 }
+.semantic-toggle span,.semantic-toggle svg { color:var(--muted); font-size:11px }
+.semantic-toggle svg { grid-column:2; grid-row:1/3; align-self:center; margin-right:8px }
+.semantic-toggle[aria-expanded=true] svg { transform:rotate(180deg) }
+.semantic-toggle:hover strong,.semantic-toggle:hover svg,.semantic-toggle .is-on { color:var(--accent-ink) }
+#semantic-options { padding:0 0 14px }
+#semantic-options p:first-child { margin-top:0 }
+.semantic-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; font-size:12px; margin-top:10px }
+.semantic-actions progress { flex:1; accent-color:var(--accent); height:7px }
+.semantic-actions .text-button { padding:3px 0 }
+.app .keep-button { flex:none; color:var(--muted); font:19px/24px "Segoe UI Symbol",sans-serif; padding:0; width:24px; height:24px; border-radius:6px }
+.app .keep-button[aria-pressed=true] { color:var(--accent-ink) }
+.app .keep-button:hover,.tag-filter:hover,.selected-tags button:hover { background:var(--hover); color:var(--text) }
+.app .usage-filter,.tag-filter,.selected-tags button { border:0; border-radius:7px; background:var(--accent-soft); color:var(--accent-ink); font-weight:500; line-height:18px; font-family:inherit; font-size:12px; padding:4px 7px; cursor:pointer; white-space:nowrap }
+.app .usage-filter option { background:var(--panel); color:var(--text) }
+.tag-filter { display:flex; align-items:center; gap:4px; height:25px }
+.tag-filter[aria-expanded=true] { box-shadow:inset 0 0 0 1px var(--accent-ink) }
+.selected-tags { display:flex; gap:6px; margin:0 24px 6px; overflow-x:auto; flex:none; scrollbar-width:none }
+.selected-tags button { flex:none; max-width:190px; overflow:hidden; text-overflow:ellipsis; padding:2px 7px }
+.selected-tags .clear-tags { position:sticky; right:0; color:var(--body); background:var(--panel) }
+.app .collection-head:has(.usage-filter) { justify-content:flex-start; gap:10px }
+.app .collection-head:has(.usage-filter)>div { gap:8px; min-width:0 }
+.app .collection-head:has(.usage-filter) .semantic-language { margin:0 }
+.app .collection-head:has(.usage-filter) .result-count { flex:0 1 auto; white-space:nowrap }
+.app .collection-head:has(.usage-filter) .text-button { margin-left:auto; flex:none }
+@media(max-width:520px) {
+  .app .collection-head:has(.usage-filter),.app .collection-head:has(.usage-filter)>div { gap:5px }
+  .app .collection-head:has(.usage-filter) { padding-inline:10px }
+  .selected-tags { margin-inline:10px }
+}
+.app .clip-card[data-semantic] { border-inline-start:3px solid var(--accent-ink) }
+.app .clip-card[data-semantic] .source-name { color:var(--accent-ink) }

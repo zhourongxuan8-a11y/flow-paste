@@ -27,7 +27,7 @@ module.exports = (db, settings, collect) => {
       .replace(/\{\{\s*引用[：:]\s*([^{}\n]+?)\s*\}\}/g, (_, title) => {
         const matches = byTitle.all(title.trim());
         if (matches.length !== 1)
-          throw Error(matches.length ? "常用语重名：" + title : "引用不存在：" + title);
+          throw Error(matches.length ? "模板重名：" + title : "引用不存在：" + title);
         const child = matches[0];
         if (stack.includes(child.id)) throw Error("检测到循环引用：" + title);
         const value = resolve(child.text, [...stack, child.id], budget);
@@ -38,7 +38,8 @@ module.exports = (db, settings, collect) => {
     if (result.split("{{光标}}").length > 2) throw Error("一个模板只能有一个光标位置");
     return result;
   }
-  const extra = db.prepare("SELECT note,uses,star FROM extras WHERE id=?");
+  if(!db.pragma("table_info(extras)").some(c=>c.name==="lastUsed"))db.exec("ALTER TABLE extras ADD COLUMN lastUsed INTEGER DEFAULT 0");
+  const extra = db.prepare("SELECT note,uses,star,lastUsed FROM extras WHERE id=?");
   const put = db.prepare(
     "INSERT INTO extras(id,note,uses,star) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET note=excluded.note,uses=excluded.uses,star=excluded.star",
   );
@@ -53,6 +54,7 @@ module.exports = (db, settings, collect) => {
       Number.isSafeInteger(m.uses) && m.uses >= 0 ? m.uses : old.uses || 0,
       m.star === undefined ? old.star || 0 : Number(!!m.star),
     );
+    if(Number.isSafeInteger(m.lastUsed) && m.lastUsed>0)db.prepare("UPDATE extras SET lastUsed=? WHERE id=?").run(m.lastUsed,id);
   }
   const index = db.transaction((limit) => {
     const rows = db
@@ -151,9 +153,9 @@ module.exports = (db, settings, collect) => {
     },
     used(ids) {
       const inc = db.prepare(
-        "INSERT INTO extras(id,uses) SELECT id,1 FROM clips WHERE id=? ON CONFLICT(id) DO UPDATE SET uses=uses+1",
+        "INSERT INTO extras(id,uses,lastUsed) SELECT id,1,? FROM clips WHERE id=? ON CONFLICT(id) DO UPDATE SET uses=uses+1,lastUsed=excluded.lastUsed",
       );
-      for (const id of new Set(ids)) inc.run(id);
+      for (const id of new Set(ids)) inc.run(Date.now(),id);
     },
     ocrNext(skipped = []) {
       return db

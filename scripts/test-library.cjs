@@ -1,0 +1,92 @@
+"use strict";
+const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
+const {once}=require("node:events"),{Worker}=require("node:worker_threads");
+const {randomUUID,createHash}=require("node:crypto");
+const dir=fs.mkdtempSync(path.resolve("work/unified-"));
+const hash=b=>createHash("sha256").update(b).digest("hex");
+async function open(name,task){
+  const root=path.join(dir,name);
+  const worker=new Worker(require.resolve("../out/main/database.js"),{workerData:{root}});
+  try{
+    assert((await once(worker,"message"))[0].ready);
+    const call=async(method,...args)=>{
+      worker.postMessage({method,args,id:1});
+      const [r]=await once(worker,"message");
+      if(!r.ok)throw Error(r.error);
+      return r.result;
+    };
+    await task(call,root);await call("close");
+  }finally{await worker.terminate()}
+}
+function item(text,type="text"){
+  const now=Date.now(),id=randomUUID(),html=type==="text"?"<b>"+text+"</b>":"",rtf=type==="text"?"YWJj":"";
+  return {id,type,title:text,text,html,rtf,image:"",thumb:"",width:0,height:0,source:"Test",sourcePath:"",copiedAt:now,createdAt:now,bytes:123,hash:hash(JSON.stringify([type,text,html,rtf]))};
+}
+const rich=item("Olá, tudo bem?"),url=item("https://example.org","link"),pic=item("","image"),other=item("普通历史");
+const old=path.join(dir,"old.pastebackup"),next=path.join(dir,"new.pastebackup");
+let phrase;
+async function test(){
+  await open("legacy",async(call,root)=>{
+    for(const suffix of [".png","-thumb.png"])fs.copyFileSync("resources/icon.png",path.join(root,"images",pic.id+suffix));
+    Object.assign(pic,{image:pic.id+".png",thumb:pic.id+"-thumb.png",hash:hash(fs.readFileSync("resources/icon.png"))});
+    await call("seed",[rich,url,pic,other]);
+    await call("boardSave",{name:"工作/催稿",color:"#abcdef"});
+    await call("boardSave",{name:"市场/巴西",color:"#abcdef"});
+    const board=name=>call("boards").then(bs=>bs.find(b=>b.name===name).id);
+    phrase=await call("librarySave",{kind:"phrase",title:"话术",text:"请发视频",folder:"工作/催稿",tags:["委婉"],trigger:";video"});
+    await call("pin",[rich.id,pic.id,phrase],await board("工作/催稿"),true);
+    await call("pin",[rich.id,phrase],await board("市场/巴西"),true);
+    await call("exportData",old);
+  });
+  await open("legacy",async(call,root)=>{
+    const query=async x=>(await call("query",{library:true,...x})).items;
+    assert.equal((await query()).length,3,"收藏和模板统一显示且不重复");
+    assert.deepEqual(fs.readFileSync(path.join(root,"before-unified-library.pastebackup")),fs.readFileSync(old));
+    assert((await call("boards")).every(b=>b.scope==="tag"));
+    const r=await call("get",rich.id);
+    assert(r.saved && r.html===rich.html && r.rtf===rich.rtf && r.hash===rich.hash);
+    assert.equal((await query({tags:["工作","市场/巴西"]})).length,2);
+    assert.equal((await query({tags:["工作/催稿","委婉"]}))[0].id,phrase);
+    assert.equal((await query({language:"pt",tags:["工作"]}))[0].id,rich.id);
+    assert.equal((await call("tagCounts",{library:true,tags:["市场"]}))["工作"],2);
+    assert.equal((await call("get",phrase)).trigger,";video");
+    await call("keep",[url.id],true);
+    assert.equal((await query({untagged:true}))[0].type,"link");
+    await call("used",[url.id]);await call("used",[url.id]);await call("used",[rich.id]);
+    assert.equal((await query({usage:"frequent"}))[0].id,url.id);
+    assert.equal((await query({usage:"recent"})).length,2);
+    await call("keep",[url.id],false);
+    assert.equal((await query()).length,3);
+    assert.equal((await call("get",url.id)).text,url.text);
+    await call("keep",[url.id],true);
+    await call("librarySave",{kind:"clip",id:url.id,tags:["待整理/链接"]});
+    assert((await call("get",url.id)).saved);
+    await call("boardSave",{scope:"tag",from:"待整理",name:"示例",color:"#102030"});
+    assert.equal((await query({tags:["示例"]}))[0].id,url.id);
+    assert.equal((await call("tagCounts",{tags:["示例"],search:"未命中",semanticIds:[url.id]}))["示例"],1);
+    await call("librarySave",{kind:"clip",id:rich.id,tags:r.tags});
+    assert.equal((await call("get",rich.id)).rtf,rich.rtf);
+    const vector=new Float32Array(384);vector[0]=1;
+    const docs=await call("semanticMissing",{library:true,tags:["示例"]});
+    assert.deepEqual(docs.map(d=>d.id),[url.id]);
+    await call("semanticSave",docs.map(d=>({...d,vector})));
+    await call("keep",[url.id],false);
+    assert.deepEqual(await call("semanticRank",{quick:true},vector),[]);
+    await call("keep",[url.id],true);
+    assert.equal((await call("semanticMissing",{library:true,tags:["示例"]})).length,1);
+    await call("clearHistory");
+    assert.equal((await call("stats")).count,4);
+    assert.equal((await call("semanticMissing",{quick:true})).length,4);
+    await call("exportData",next);
+  });
+  await open("restore",async call=>{
+    await call("importLibrary",old);await call("importLibrary",next);await call("importLibrary",old);
+    assert.equal((await call("query",{library:true})).total,4);
+    assert.equal((await call("query",{library:true,tags:["工作","市场"]})).total,2);
+    assert((await call("boards")).every(b=>b.scope==="tag"));
+    assert((await call("query",{library:true,type:"image"})).items[0].image);
+    assert.equal((await call("query",{library:true,type:"link"})).items[0].tags[0],"示例/链接");
+  });
+  console.log("PASS migration backup, multi-tag intersection, original formats, keep/remove, sorting, cleanup and merged imports");
+}
+test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));

@@ -25,7 +25,14 @@ function tagLinks(tags,pick){
       onDoubleClick:e=>e.stopPropagation(),children:"#"+name.split("/").at(-1)
     },name))});
 }
-function denseItem(S, index, selected, list, use, pick) {
+function keepButton(item,keep) {
+  if(item.kind!=="clip")return null;
+  const title=(item.saved?"移出常用，保留历史":"加入常用")+" · Ctrl+D";
+  return f.jsx("button",{className:"keep-button",title,"aria-label":title,"aria-pressed":item.saved,
+    onClick:e=>{e.stopPropagation();keep([item.id],!item.saved)},onDoubleClick:e=>e.stopPropagation(),
+    children:item.saved?"★":"☆"});
+}
+function denseItem(S, index, selected, list, use, pick, keep) {
   const image = S.thumb && (S.type==="image" || S.kind==="phrase");
   const title = S.title || S.text || S.source;
   const summary = S.note || (S.type==="image" ? S.width+" × "+S.height :
@@ -33,7 +40,7 @@ function denseItem(S, index, selected, list, use, pick) {
   const icon = S.kind==="phrase" ? Oh : S.type==="link" ? my : S.kind==="profile" ? qh : Uh;
   const thumb = image ? f.jsx("img", {
     className:"row-thumb", src:Yt.imageUrl(S.thumb), alt:S.kind==="phrase"?"图文":"图片",
-    draggable:S.type==="image", title:S.type==="image"?"拖出图片":"常用语配图",
+    draggable:S.type==="image", title:S.type==="image"?"拖出图片":"模板配图",
     onDragStart:S.type==="image" ? e=>{e.stopPropagation();e.preventDefault();Yt.dragImage(S.id)} : undefined
   }) : f.jsx("span",{className:"source-icon",children:f.jsx(icon,{size:list?13:17})});
   return [
@@ -42,23 +49,24 @@ function denseItem(S, index, selected, list, use, pick) {
       f.jsxs("div",{className:"row-line",children:[
         (S.fixed || S.star) ? f.jsx(ks,{size:12,className:"pin-mark"}) : null,
         f.jsx("strong",{children:title.slice(0,160)}),
-        S.kind!=="clip" && !list && f.jsx("button",{className:"row-action",onClick:e=>{e.stopPropagation();use(S)},children:S.kind==="profile"?"字段":image?"图文":"常用语"})
+        S.kind!=="clip" && !list && f.jsx("button",{className:"row-action",onClick:e=>{e.stopPropagation();use(S)},children:S.kind==="profile"?"字段":image?"图文":"模板"})
       ]}),
       !list && summary && f.jsx("div",{className:"row-summary",children:summary.slice(0,220)}),
       !list && f.jsxs("div",{className:"row-meta",children:[
-        f.jsx("span",{className:"source-name",children:S.source.replace(/\.exe$/i,"")}),
-        S.tags?.length>0 && tagLinks(S.tags,pick),
+        f.jsx("span",{className:"source-name",children:Tools.label(S).replace(/\.exe$/i,"")}),
+        S.saved && S.tags?.length>0 && tagLinks(S.tags,pick),
         f.jsx("span",{className:"card-age",children:Ly(S.copiedAt)})
       ]})
     ]}),
-    list && f.jsx("span",{className:"source-name",children:S.source.replace(/\.exe$/i,"")}),
+    list && f.jsx("span",{className:"source-name",children:Tools.label(S).replace(/\.exe$/i,"")}),
+    keepButton(S,keep),
     selected ? f.jsx(Dn,{size:15,className:"row-check"}) : f.jsx("span",{className:"row-num",children:index<9?"Ctrl "+(index+1):""})
   ];
 }
 function Vy() {
   const [tool, openTool] = O.useState(null),
     [quickMode, setQuickMode] = O.useState(false);
-  const [tag, setTag] = O.useState(""),
+  const [tags,setTags]=O.useState([]), [usage,setUsage]=O.useState(""),
     [category, setCategory] = O.useState("");
   const quickRef = O.useRef(false),
     savedScroll = O.useRef(null),
@@ -126,22 +134,22 @@ function Vy() {
         kt(String(S));
       }
     }, []),
-    folder = m?.folders.find(b=>b.id===F),
-    inLibrary = F === library || F==="@unfiled" || !!folder,
-    inTags = ["@tags","@untagged"].includes(F),
-    ya = O.useCallback(
+    inLibrary = F === library,
+    filters = O.useMemo(
       () => ({
-        search: Y,
         type: C,
         source: B,
         since: X ? Date.now() - X * 864e5 : void 0,
-        boardId: F.startsWith("@") ? "" : F,
-        library: inLibrary, unfiled:F==="@unfiled",
-        favorites:F==="@favorites", untagged:F==="@untagged", tagged:F==="@tags" && !tag,
-        tag,
+        library:inLibrary, tags:inLibrary?tags:[], usage:inLibrary?usage:"",
+        untagged:inLibrary && usage==="untagged",
         category,
       }),
-      [Y, C, B, X, F, inLibrary, tag, category],
+      [C, B, X, inLibrary, tags, usage, category],
+    ),
+    smart=Tools.useSemantic(!quickMode && inLibrary,!!m?.settings.semantic,Y,filters,P,()=>H.current?.focus()),
+    ya = O.useCallback(
+      () => ({...filters,search:smart.search,language:smart.language,semanticIds:smart.ids}),
+      [filters,smart.search,smart.language,smart.ids],
     ),
     live = O.useRef({}),
     changes = O.useRef(),
@@ -151,7 +159,9 @@ function Vy() {
         const ticket = ++at.current;
         const query = ya(),
           previous = live.current;
-        const same = refresh && previous.query === ya;
+        const same = (refresh && previous.query === ya) || (!!query.semanticIds && previous.query &&
+          previous.query().search===query.search && previous.query().language===query.language &&
+          previous.query().library===query.library && previous.query().tags===query.tags && previous.query().usage===query.usage);
         const target = same ? Math.max(60, previous.p.length) : 60;
         let spin;
         if (!same) spin = setTimeout(() => x(true), 100);
@@ -323,9 +333,9 @@ function Vy() {
       return _(), S.addEventListener("change", _), () => S.removeEventListener("change", _);
     }, [m?.settings.theme]),
     O.useEffect(() => {
-      if (m && F && !F.startsWith("@") && !folder && !m.boards.some(b=>b.id===F)) ht("");
-      if (m && tag && !m.stats.tags.includes(tag)) setTag("");
-    }, [m, F, tag]);
+      if(m && tags.some(t=>!m.tagGroups.some(b=>b.name===t)))
+        setTags(old=>old.filter(t=>m.tagGroups.some(b=>b.name===t)));
+    }, [m, tags]);
   O.useLayoutEffect(()=>{
     const el=R.current;
     if(!el)return;
@@ -419,12 +429,14 @@ function Vy() {
       },
       [Nl, zl, side],
     );
-  async function Ru(S, _, J) {
-    await Yt.pin(S, _, J),
-      Ye(_),
-      zl(J ? "已收进收藏分组" : "已从分组移出"),
-      clearTimeout(pinTimer.current),
-      (pinTimer.current = setTimeout(() => Ye(""), 320));
+  function keep(ids,value) {
+    return Nl(async()=>{
+      await Yt.keep(ids,value);
+      Ye(value);
+      zl(value?"已加入常用":"已移出常用，保留历史");
+      clearTimeout(pinTimer.current);
+      pinTimer.current=setTimeout(()=>Ye(""),320);
+    });
   }
   const Sa = O.useCallback((S) => {
     if (S.kind && S.kind !== "clip") {
@@ -446,7 +458,7 @@ function Vy() {
         if (_.ctrlKey && _.key.toLowerCase()==="n"){_.preventDefault();L(null);openTool({view:"edit",kind:"phrase"})}
         return;
       }
-      if (_.target.closest?.(".boards button,.tag-summary button") && ["Enter"," "].includes(_.key)) return;
+      if (_.target.closest?.(".boards button,.tag-summary button,.keep-button,.collection-head button,.selected-tags button") && ["Enter"," "].includes(_.key)) return;
       clearPeek();
       if (!it && _.ctrlKey && !_.altKey) {
         const key = _.key.toLowerCase();
@@ -457,10 +469,7 @@ function Vy() {
         }
         if (key === "tab") {
           _.preventDefault();
-          setTag("");
-          const tabs = ["", library, "@favorites", "@tags"];
-          const current=inLibrary?library:inTags?"@tags":F?"@favorites":"";
-          ht(tabs[(tabs.indexOf(current) + (_.shiftKey ? -1 : 1) + tabs.length) % tabs.length]);
+          switchSection(inLibrary?"":"library");
           return;
         }
         if (key === "f" && _.shiftKey) {
@@ -472,7 +481,7 @@ function Vy() {
           _.preventDefault();
           yl();
           if (key === "p") togglePin(Qt);
-          else if (key === "d") openTool({ view: "favorite", clip: Qt });
+          else if (key === "d") Qt.kind==="clip" || ze.length>1 ? keep(ze,ze.length>1||!Qt.saved) : zl("已在常用中");
           else if (Qt.kind !== "clip") editTool(Qt);
           else Sa(Qt);
           return;
@@ -589,7 +598,7 @@ function Vy() {
       try {
         const mt = JSON.parse(J);
         if (!Array.isArray(mt) || mt.some((Rt) => typeof Rt != "string")) throw new Error();
-        Nl(() => Ru(mt, _, !0));
+        keep(mt,true);
       } catch {
         zl("请拖入 Flow Paste 中的历史卡片");
       }
@@ -664,7 +673,6 @@ function Vy() {
     openTool(null);
     if (quickMode) document.querySelector(".quick-view input")?.focus();
   };
-  const realBoard = F && !F.startsWith("@") && !folder ? F : "";
   const preview = More.usePreview(m?.settings.hoverPreview && !tool && !it && !rt && !Xt && !j, side);
   const { peek, clearPeek } = preview;
   O.useEffect(() => {
@@ -673,9 +681,7 @@ function Vy() {
   }, [tool, it, rt, Xt, j]);
   async function togglePin(clip) {
     try {
-      const pin = realBoard && clip.boardIds.includes(realBoard)
-        ? (await Yt.arrange(realBoard, clip.id, "toggle"), !clip.fixed)
-        : await Yt.desktop("star", clip.id);
+      const pin = await Yt.desktop("star", clip.id);
       zl(pin ? "已置顶" : "已取消置顶");
     } catch (e) {
       zl(e.message);
@@ -750,22 +756,11 @@ function Vy() {
                 zl(msg);
               },
             }),
-          shownTool.view === "favorite" &&
-            f.jsx(More.Favorite, {
-              clip: shownTool.clip,
-              ids: ze,
-              app: m,
-              done: (msg) => {
-                closeTool();
-                zl(msg);
-              },
-            }),
           shownTool.view === "edit" &&
             f.jsx(Tools.Editor, {
               ...shownTool,
               app: m,
-              board: realBoard && (!shownTool.clip || shownTool.clip.boardIds.includes(realBoard)) ? realBoard : "",
-              folder: folder?.name || "", tag,
+              initial:tags,
               close: closeTool,
               done: (msg) => {
                 closeTool();
@@ -783,7 +778,7 @@ function Vy() {
                 f.jsx("button", {
                   className: "new-item",
                   onClick: () => openTool({ view: "edit", kind: "phrase" }),
-                  children: "常用语与模板",
+                  children: "文本或图文模板",
                 }),
                 f.jsx("button", {
                   className: "new-item",
@@ -794,14 +789,11 @@ function Vy() {
                   className: "new-item",
                   onClick: () => {
                     closeTool();
-                    dl(null);
+                    dl({scope:"tag"});
                     pt("board");
                   },
-                  children: "收藏分组",
+                  children: "标签",
                 }),
-                ...["library","tag"].map(scope=>f.jsx("button",{
-                  className:"new-item",onClick:()=>{closeTool();dl({scope});pt("board")},children:labels[scope]
-                },scope)),
               ],
             }),
         ],
@@ -812,24 +804,29 @@ function Vy() {
       className: "app quick-shell",
       ref: q,
       children: [
-        f.jsx(Tools.Quick, { choose }),
+        f.jsx(Tools.Quick, { choose,enabled:!!m?.settings.semantic }),
         overlay,
         (V || vt) && f.jsx("div", { className: "status-message", children: V || vt }),
       ],
     });
   const ml = p.slice(ul, ul + (Math.ceil((side ? viewport.height : viewport.width) / stepSize) + 5)*rows),
-    ba = m?.boards.find((S) => S.id === F),
-    section = inLibrary ? "library" : inTags ? "tag" : F ? "favorite" : "",
-    heading = [folder?.name || ba?.name || (F==="@unfiled"?"未分类":F==="@untagged"?"无标签":
-      F==="@favorites"?"全部收藏":inLibrary?"常用语与资料卡":inTags && !tag?"已打标签":""),
-      tag && "#"+tag, category].filter(Boolean).join(" · ") || (Y?"搜索结果":"剪贴板历史"),
+    section=inLibrary?"library":"",
+    heading=category || (Y?"搜索结果":"剪贴板历史"),
     yl = () => {
       Ut(null), L(null);
     };
   function pickGroup(scope,b,stay=false,empty=false) {
-    ht(scope==="tag" ? (empty?"@untagged":"@tags") :
-      b?.id || (scope==="library" ? (empty?"@unfiled":library) : scope==="favorite"?"@favorites":""));
-    setTag(scope==="tag" ? b?.name || "" : "");
+    ht(scope?library:"");
+    if(scope==="tag"){
+      if(empty || usage==="untagged")setUsage(empty?"untagged":"");
+      if(!b)setTags([]);
+      else if(!inLibrary)setTags([b.name]);
+      else setTags(prev=>{
+        const name=b.name;
+        if(prev.includes(name))return prev.filter(t=>t!==name);
+        return [...prev.filter(t=>!name.startsWith(t+"/") && !t.startsWith(name+"/")),name];
+      });
+    }
     if(!stay){L(null);H.current?.focus()}
   }
   function showGroups(e,scope,drag=false){
@@ -890,32 +887,23 @@ function Vy() {
             "aria-label":"内容分类",
             onPointerDown:e=>e.stopPropagation(),
             children:[
-              ...["","library","favorite","tag"].map((scope,i)=>{
-                const active=scope===section, expanded=j?.scope===scope;
-                const text=["历史","常用","收藏","标签"][i];
-                return f.jsxs("div",{
+              ...["","library"].map((scope,i)=>{
+                const active=scope===section;
+                return f.jsx("div",{
                   className:"nav-item"+(active?" current":""),
-                  children:[
-                    f.jsxs("button",{
-                      type:"button",className:"board-tab"+(!i?" history-tab":"")+(active?" active":"")+(Ll && i===2?" pin-feedback":""),
-                      "aria-pressed":active,onClick:()=>switchSection(scope),
-                      children:[f.jsx(Groups.Icon,{name:scope || "history"}),text]
-                    }),
-                    !!scope && f.jsx("button",{
-                      type:"button",className:"group-toggle",title:(expanded?"收起":"展开")+labels[scope],"aria-label":labels[scope],
-                      "aria-expanded":expanded,"aria-controls":expanded?"group-panel":undefined,
-                      onClick:e=>showGroups(e,scope),
-                      onDragOver:i===2?e=>{if(e.dataTransfer.types.includes("application/x-paste-ids")){e.preventDefault();showGroups(e,scope,true)}}:undefined,
-                      children:f.jsx(Groups.Icon,{name:"down",size:14})
-                    })
-                  ]
+                  children:f.jsxs("button",{
+                    type:"button",className:"board-tab"+(!i?" history-tab":"")+(active?" active":"")+(Ll && i===1?" pin-feedback":""),
+                    "aria-pressed":active,onClick:()=>switchSection(scope),
+                    onDragOver:i?e=>e.preventDefault():undefined,onDrop:i?oc:undefined,
+                    children:[f.jsx(Groups.Icon,{name:scope || "history"}),i?"常用":"历史"]
+                  })
                 },scope||"history");
               })
             ],
           }),
           f.jsx("button", {
             className: "icon-button add-board",
-            title: "新建常用语、资料卡或分组 · Ctrl+N",
+            title: "新建模板、资料卡或标签 · Ctrl+N",
             "aria-label": "新建",
             onClick: () => openTool({ view: "new" }),
             children: f.jsx(Mh, { size: 18 }),
@@ -927,7 +915,7 @@ function Vy() {
               f.jsx("input", {
                 ref: H,
                 "aria-label": "搜索剪贴板",
-                placeholder: "搜索复制过的内容",
+                placeholder: smart.select && m?.settings.semantic?"输入关键词或描述用途":inLibrary?"搜索常用内容或标签":"搜索复制过的内容",
                 value: Y,
                 onChange: (S) => P(S.target.value),
               }),
@@ -938,7 +926,7 @@ function Vy() {
                     onClick: () => P(""),
                     children: f.jsx(Cn, { size: 13 }),
                   })
-                : f.jsx("kbd", { children: "Ctrl F" }),
+                : !smart.select && f.jsx("kbd", { children: "Ctrl F" }),
             ],
           }),
           f.jsxs("button", {
@@ -952,7 +940,7 @@ function Vy() {
             onClick: () => Jt((S) => !S),
             children: [
               f.jsx(Cy, { size: 18 }),
-              (C || B || X > 0 || tag || category) && f.jsx("i", { className: "filter-indicator" }),
+              (C || B || X > 0 || category) && f.jsx("i", { className: "filter-indicator" }),
             ],
           }),
           f.jsx("button", {
@@ -1028,19 +1016,6 @@ function Vy() {
             }),
             f.jsxs("label", {
               children: [
-                "标签",
-                f.jsxs("select", {
-                  value: tag,
-                  onChange: (S) => {setTag(S.target.value);if(inTags)ht(S.target.value?"@tags":"")},
-                  children: [
-                    f.jsx("option", { value: "", children: "全部标签" }),
-                    m?.stats.tags?.map((v) => f.jsx("option", { value: v, children: v }, v)),
-                  ],
-                }),
-              ],
-            }),
-            f.jsxs("label", {
-              children: [
                 "内容类型",
                 f.jsxs("select", {
                   value: C,
@@ -1085,7 +1060,7 @@ function Vy() {
             f.jsx("button", {
               className: "text-button",
               onClick: () => {
-                E(""), et(""), At(0), setTag(""), setCategory(""); if(inTags)ht("");
+                E(""), et(""), At(0), setTags([]), setUsage(""), setCategory("");
               },
               children: "重置筛选",
             }),
@@ -1096,22 +1071,29 @@ function Vy() {
         children: [
           f.jsxs("div", {
             children: [
-              f.jsx("span", {
+              inLibrary && f.jsx("select",{className:"usage-filter",value:usage,"aria-label":"常用视图",
+                onKeyDown:e=>e.stopPropagation(),onChange:e=>{setUsage(e.target.value);if(e.target.value==="untagged")setTags([])},
+                children:[["","全部常用"],["recent","最近使用"],["frequent","高频使用"],["untagged","无标签"]].map(([value,label])=>f.jsx("option",{value,children:label},value))}),
+              inLibrary && f.jsxs("button",{className:"tag-filter",onPointerDown:e=>e.stopPropagation(),
+                onClick:e=>showGroups(e,"tag"),"aria-expanded":!!j,title:"多选标签，查找同时符合的内容",
+                children:[f.jsx(Groups.Icon,{name:"tag",size:14}),"标签",tags.length ? " "+tags.length : null]}),
+              !inLibrary && f.jsx("span", {
                 className:"section-label",title:heading,children:heading,
               }),
               f.jsxs("span", {
                 className: "result-count",
-                children: [Q, " 项", $.length > 1 ? ` · 已选择 ${$.length} 项` : ""],
+                children: [smart.info || Q+" 项", $.length > 1 ? ` · 已选择 ${$.length} 项` : ""],
               }),
               r && f.jsx("span", { className: "loading-dot" }),
             ],
           }),
+          smart.select,
           $.length > 1
             ? f.jsx("button", { className: "text-button", onClick: merge, children: "合并粘贴" })
             : inLibrary ? f.jsxs("button",{
-                className:"text-button quick-link",title:"新建常用语 · Ctrl + N",
+                className:"text-button quick-link",title:"新建模板 · Ctrl + N",
                 onClick:()=>openTool({view:"edit",kind:"phrase"}),
-                children:[f.jsx(Mh,{size:14}),"新建常用语"]
+                children:[f.jsx(Mh,{size:14}),"新建"]
               })
             : f.jsx("button", {
                 className: "text-button quick-link",
@@ -1129,6 +1111,10 @@ function Vy() {
           }),
         ],
       }),
+      inLibrary && tags.length>0 && f.jsxs("div",{className:"selected-tags",children:[
+        ...tags.map(t=>f.jsx("button",{title:"移除筛选 #"+t,onClick:()=>pickGroup("tag",{name:t}),children:"#"+t+" ×"},t)),
+        f.jsx("button",{className:"clear-tags",onClick:()=>setTags([]),children:"清空筛选"})
+      ]}),
       f.jsxs("div", {
         className: "history-body",
         children: [
@@ -1170,6 +1156,7 @@ function Vy() {
                       role: "option",
                       "aria-selected": Rt,
                       "data-clip-id": S.id,
+                      "data-semantic": S.semanticRank || undefined,
                       "data-index": J,
                       "aria-posinset": J + 1,
                       "aria-setsize": Q,
@@ -1194,21 +1181,6 @@ function Vy() {
                           Ut({ x: Lt.clientX, y: Lt.clientY, clip: S });
                       },
                       draggable: !0,
-                      onDragOver: (e) => {
-                        if (realBoard && S.boardIds.includes(realBoard) && e.dataTransfer.types.includes("application/x-paste-ids")) {
-                          e.preventDefault();
-                          e.currentTarget.classList.add("drop-card");
-                        }
-                      },
-                      onDragLeave: (e) => e.currentTarget.classList.remove("drop-card"),
-                      onDrop: (e) => {
-                        e.currentTarget.classList.remove("drop-card");
-                        if (realBoard && S.boardIds.includes(realBoard)) {
-                          e.preventDefault();
-                          const raw = e.dataTransfer.getData("application/x-paste-ids");
-                          if (raw && p.find(c=>c.id===JSON.parse(raw)[0])?.boardIds.includes(realBoard)) Nl(() => Yt.arrange(realBoard, JSON.parse(raw)[0], S.id));
-                        }
-                      },
                       onDragEnd: (Lt) => Lt.currentTarget.classList.remove("dragging"),
                       onDragStart: (Lt) => {
                         Lt.currentTarget.classList.add("dragging"),
@@ -1226,7 +1198,7 @@ function Vy() {
                         }
                         Lt.dataTransfer.effectAllowed = "copy";
                       },
-                      children: dense ? denseItem(S,J,Rt,browseMode==="list",Sa,pickGroup) : [
+                      children: dense ? denseItem(S,J,Rt,browseMode==="list",Sa,pickGroup,keep) : [
                         f.jsxs("div", {
                           className: "card-top",
                           children: [
@@ -1241,11 +1213,11 @@ function Vy() {
                             }),
                             f.jsx("span", {
                               className: "source-name",
-                              children: S.source.replace(/\.exe$/i, ""),
+                              children: Tools.label(S).replace(/\.exe$/i, ""),
                             }),
-                            (realBoard && S.boardIds.includes(realBoard) ? S.fixed : S.star) === 1 &&
+                            S.star === 1 &&
                               f.jsx("span", { className: "fixed-mark", children: "置顶" }),
-                            S.boardIds.some(id=>m?.boards.some(b=>b.id===id)) && f.jsx(ks, { className: "pin-mark", size: 12 }),
+                            keepButton(S,keep),
                             S.kind !== "clip" &&
                               f.jsx("button", {
                                 className: "text-button inline-use",
@@ -1343,7 +1315,7 @@ function Vy() {
                             f.jsxs("span", {
                               children: [
                                 S.kind==="phrase" && S.image ? "图文" : S.trigger || S.category || Xh[S.type],
-                                S.tags?.length
+                                S.saved && S.tags?.length
                                   ? tagLinks(S.tags,pickGroup)
                                   : f.jsx("span", {
                                       className: "card-size",
@@ -1380,26 +1352,24 @@ function Vy() {
                   className: "empty-icon",
                   children: Y
                     ? f.jsx(Ch, { size: 28 })
-                    : ba
+                    : inLibrary
                       ? f.jsx(ks, { size: 28 })
                       : f.jsx(Ah, { size: 30 }),
                 }),
                 f.jsx("h2", {
-                  children: Y ? "没有找到匹配内容" : inLibrary ? "这里还没有常用语" :
-                    inTags ? "这里还没有记录" : F ? "还没有收藏" : "复制一下，灵感就留下了",
+                  children: Y ? "没有找到匹配内容" : inLibrary ? "暂无符合条件的常用内容" : "复制一下，灵感就留下了",
                 }),
                 f.jsx("p", {
-                  children:Y?"试试其他关键词，或调整筛选条件":inLibrary?"按 Ctrl + N 新建常用语":
-                    inTags?"用 Ctrl + E 编辑记录并添加标签":F?"选中记录后按 Ctrl + D 收藏到分组":"复制文本、链接或图片，Flow Paste 会自动帮你记住",
+                  children:Y?"试试其他关键词，或调整筛选条件":inLibrary?"在历史中点 ☆ 加入常用，或调整筛选条件":"复制文本、链接或图片，Flow Paste 会自动帮你记住",
                 }),
-                Y &&
+                (Y || C || B || X || category || (inLibrary && (tags.length || usage || smart.language))) ?
                   f.jsx("button", {
                     className: "text-button",
                     onClick: () => {
-                      P(""), E(""), et(""), At(0), setTag(""), setCategory(""); if(inTags)ht("");
+                      P(""), smart.reset(), E(""), et(""), At(0), setTags([]), setUsage(""), setCategory("");
                     },
                     children: "清除搜索与筛选",
-                  }),
+                  }) : null,
               ],
             }),
       }),
@@ -1489,11 +1459,7 @@ function Vy() {
                 togglePin(clipMenu.value.clip);
                 yl();
               },
-              children: (realBoard && clipMenu.value.clip.boardIds.includes(realBoard) ? clipMenu.value.clip.fixed : clipMenu.value.clip.star)
-                ? "取消置顶"
-                : realBoard && clipMenu.value.clip.boardIds.includes(realBoard)
-                  ? "在分组内置顶"
-                  : "置顶",
+              children: clipMenu.value.clip.star ? "取消置顶" : "置顶",
             }),
             f.jsx("button", {
               onClick: () => {
@@ -1521,13 +1487,13 @@ function Vy() {
             }),
             f.jsx("button", {
               onClick: () => editTool(clipMenu.value.clip),
-              children: clipMenu.value.clip.kind === "clip" ? "管理标签" : "编辑卡片与标签",
+              children: clipMenu.value.clip.kind === "clip" ? (clipMenu.value.clip.saved?"管理标签":"加标签并存入常用") : "编辑卡片与标签",
             }),
             clipMenu.value.clip.kind === "clip" &&
               clipMenu.value.clip.type !== "image" &&
               f.jsx("button", {
                 onClick: () => editTool(clipMenu.value.clip, "phrase"),
-                children: "转为常用语（纯文本）",
+                children: "转为模板（纯文本）",
               }),
             f.jsxs("button", {
               onClick: () => {
@@ -1555,32 +1521,9 @@ function Vy() {
               children: [f.jsx(Oh, { size: 15 }), "预览与编辑", f.jsx("span", { children: "Space" })],
             }),
             f.jsx("div", { className: "menu-line" }),
-            f.jsx("button",{children:"搜索收藏分组 · Ctrl+D",onClick:()=>{openTool({view:"favorite",clip:clipMenu.value.clip});yl()}}),
-            f.jsx("div", {
-              className: "pin-options",
-              children: m?.boards.slice(0,5).map((S) =>
-                f.jsxs(
-                  "button",
-                  {
-                    onClick: () => {
-                      Nl(() => Ru(ze, S.id, !clipMenu.value.clip.boardIds.includes(S.id))), yl();
-                    },
-                    children: [
-                      f.jsx("span", { className: "board-dot", style: { background: S.color } }),
-                      S.name,
-                      clipMenu.value.clip.boardIds.includes(S.id) && f.jsx(Dn, { size: 13 }),
-                    ],
-                  },
-                  S.id,
-                ),
-              ),
-            }),
-            f.jsxs("button", {
-              onClick: () => {
-                dl(null), pt("board"), yl();
-              },
-              children: [f.jsx(Mh, { size: 15 }), "新建收藏分组"],
-            }),
+            (clipMenu.value.clip.kind==="clip" || ze.length>1) && f.jsx("button",{
+              children:(ze.length===1 && clipMenu.value.clip.saved?"移出常用":"加入常用")+" · Ctrl+D",
+              onClick:()=>{keep(ze,ze.length>1||!clipMenu.value.clip.saved);yl()}}),
             f.jsx("div", { className: "menu-line" }),
             f.jsxs("button", {
               className: "danger",
@@ -1593,8 +1536,8 @@ function Vy() {
         }),
       j && m && f.jsx(Groups.Panel,{
         scope:j.scope,app:m,anchor:j,
-        selected:j.scope!==section?undefined:F==="@untagged"||F==="@unfiled"?null:inTags?tag:(folder||ba)?.name || "",
-        pick:(...args)=>pickGroup(j.scope,...args),drop:(e,id)=>{oc(e,id);L(null)},
+        selected:tags,query:ya(),empty:usage==="untagged",
+        pick:(b,stay,empty)=>pickGroup("tag",b,!!b,empty),
         edit:b=>{dl(b);pt("board");L(null)}
       },j.scope),
       Pt &&
@@ -1622,7 +1565,7 @@ function Vy() {
                     Object.keys(S).length && (await Yt.settings(S)), await Vl(), zl("设置已保存");
                   },
                   clear: async () => {
-                    await Yt.clearHistory(), await xl(), await Vl(), zl("已清理普通历史，收藏已保留");
+                    await Yt.clearHistory(), await xl(), await Vl(), zl("已清理普通历史，常用已保留");
                   },
                 }),
               Pt === "board" &&
@@ -1633,9 +1576,7 @@ function Vy() {
                     pt(null);
                     const next=await Yt.state();
                     M(next);
-                    const list=S.scope==="library"?next.folders:S.scope==="tag"?next.tagGroups:next.boards;
-                    const target=list.find(b=>b.name===S.name);
-                    if(target && !S.deleting) pickGroup(S.scope,target);
+                    if(S.from)setTags(prev=>prev.map(t=>t===S.from||t.startsWith(S.from+"/")?S.name+t.slice(S.from.length):t).filter(t=>next.tagGroups.some(b=>b.name===t)));
                     zl(S.deleting?"已移除，记录已保留":"已保存"+labels[S.scope]);
                   },
                 }),
@@ -1657,7 +1598,7 @@ function Vy() {
                     f.jsxs("h2", { children: ["删除 ", ze.length, " 条记录？"] }),
                     f.jsx("p", {
                       className: "muted",
-                      children: "记录及其收藏引用会一并删除，60 秒内可按 Ctrl+Z 恢复。",
+                      children: "记录会从历史和常用中一并删除，60 秒内可按 Ctrl+Z 恢复。",
                     }),
                     f.jsxs("div", {
                       className: "dialog-actions",
@@ -1687,7 +1628,7 @@ function Vy() {
   });
 }
 function Zy({ board: m, save: M }) {
-  const scope=m?.scope || "favorite", label=labels[scope], deleting=!!m?.deleting;
+  const scope="tag", label=labels[scope], deleting=!!m?.deleting;
   const [p, d] = O.useState(m?.name || m?.prefix || ""),
     [Q, K] = O.useState(m?.color || fc[0]),
     [F, ht] = O.useState("");
@@ -1705,29 +1646,11 @@ function Zy({ board: m, save: M }) {
     children: [
       f.jsx("h2", { children:(deleting?"移除":m?.from?"编辑":"新建")+label }),
       f.jsx("p", { className:"muted",children:deleting?
-        "移除「"+m.name+"」及全部下级，保留所有记录。"+(scope==="favorite"?"失去收藏的普通记录将按历史规则清理。":""):
+        "移除「"+m.name+"」及全部下级，保留所有记录。":
         m?.from?"修改路径即可移动，所有下级会一起更新。":"用 / 分级，保存时自动创建上级。" }),
       !deleting && f.jsxs("label",{className:"form-label",children:[
         label+"路径",f.jsx("input",{autoFocus:true,maxLength:240,placeholder:"例如 工作/项目/跟进",value:p,onChange:e=>d(e.target.value)})
       ]}),
-      !deleting && scope!=="tag" && f.jsx("label", { className: "form-label", children: "标记颜色" }),
-      !deleting && scope!=="tag" && f.jsx("div", {
-        className: "color-picker",
-        children: fc.map((Y) =>
-          f.jsx(
-            "button",
-            {
-              type: "button",
-              style: { background: Y },
-              className: Q === Y ? "chosen" : "",
-              "aria-label": `选择 ${Y}`,
-              onClick: () => K(Y),
-              children: Q === Y && f.jsx(Dn, { size: 17 }),
-            },
-            Y,
-          ),
-        ),
-      }),
       F && f.jsx("p", { className: "form-error", children: F }),
       f.jsx("button", {
         className: "primary-button wide"+(deleting?" destructive":""),
@@ -1867,12 +1790,10 @@ function DataTransferPanel() {
         !result
           ? ""
           : action === "export"
-            ? "已导出 " + result.count + " 条记录和 " + result.boards + " 个分组"
+            ? "已导出 " + result.count + " 条记录（含标签）"
             : "新增 " +
               result.count +
-              " 条记录、" +
-              result.boards +
-              " 个分组，合并 " +
+              " 条记录，合并 " +
               result.duplicates +
               " 条重复记录，跳过 " +
               result.expired +
@@ -1888,7 +1809,7 @@ function DataTransferPanel() {
     className: "backup-box",
     children: [
       f.jsx("strong", { children: "备份与迁移" }),
-      f.jsx("p", { children: "包含历史、图片和收藏分组。备份未加密，请妥善保管。" }),
+      f.jsx("p", { children: "包含历史、常用、图片和标签。备份未加密，请妥善保管。" }),
       f.jsx("button", {
         className: "secondary-button",
         disabled: busy,
@@ -1955,7 +1876,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.10.1", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.11.0", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -1977,7 +1898,7 @@ function Ky({ state: m, save: M, clear: p }) {
               children: {
                 general: "随时唤起，随手粘贴。",
                 appearance: "选择剪贴板的主题和显示方式。",
-                storage: "收藏永久保留，普通历史按你的习惯清理。",
+                storage: "常用长期保留，普通历史按你的习惯清理。",
                 privacy: "内容保存在本机。检查更新仅访问 GitHub 获取公开版本和安装包。",
               }[d],
             }),
@@ -2035,11 +1956,12 @@ function Ky({ state: m, save: M, clear: p }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.10.1"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.11.0"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]
                   }),
+                  f.jsx(Tools.Settings,{enabled:m.settings.semantic}),
                   f.jsx(More.General, { s: m.settings, save: et }),
                   f.jsx(Gy, {
                     state: m,
@@ -2185,8 +2107,8 @@ function Ky({ state: m, save: M, clear: p }) {
                         children: [
                           m.stats.count.toLocaleString(),
                           " 条记录 · ",
-                          m.boards.length,
-                          " 个收藏分组",
+                          m.tagGroups.length,
+                          " 个标签",
                         ],
                       }),
                     ],
@@ -2230,7 +2152,7 @@ function Ky({ state: m, save: M, clear: p }) {
                       f.jsxs("div", {
                         children: [
                           f.jsx("strong", { children: "清理普通历史" }),
-                          f.jsx("p", { children: "保留所有已收藏的内容" }),
+                          f.jsx("p", { children: "保留所有常用内容" }),
                         ],
                       }),
                       f.jsx("button", {

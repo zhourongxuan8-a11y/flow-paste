@@ -1,0 +1,8 @@
+{
+  "onnxruntime.dll": "ba2a8a791133d97d6a80da393815565709dd6936f457bc00d8ce4c707873e3a6",
+  "onnxruntime_binding.node": "93ef9b1ad9d7297ea0a61e8c06d2d58c13df4a4e8b82acef63e454bd0feac0cb",
+  "ort-license.txt": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+  "ort-notices.txt": "e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc",
+  "runtime.cjs": "ecf19b911227a3903ac51ca03da339737c29886aa0c1df17c386c8efde590ccf",
+  "sentencepiece-license.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+}

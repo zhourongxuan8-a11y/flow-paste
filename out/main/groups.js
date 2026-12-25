@@ -19,7 +19,7 @@ function clean(name, tag = false) {
   return value;
 }
 function validateTags(tags) {
-  if (!Array.isArray(tags) || tags.length > 20) throw Error("每张卡片最多 20 个标签");
+  if (!Array.isArray(tags)) throw Error("标签格式无效");
   return [...new Set(tags.map(t => {
     if (typeof t !== "string" || /[,，\r\n\0]/.test(t)) throw Error("标签格式无效");
     // Keep old literal tags readable during imports and unrelated edits.
@@ -60,7 +60,7 @@ function groups(db) {
   const tagged = () => db.prepare("SELECT clipId,tags FROM details WHERE tags!='[]'");
   function tagIndex() {
     const counts = new Map();
-    for (const row of tagged().iterate()) {
+    for (const row of db.prepare("SELECT tags FROM details WHERE kind!='clip' AND tags!='[]'").iterate()) {
       const seen = new Set(JSON.parse(row.tags).flatMap(paths));
       for (const name of seen) counts.set(name,(counts.get(name) || 0) + 1);
     }
@@ -138,6 +138,34 @@ function groups(db) {
     pos.run(other.position,b.id);
     pos.run(b.position,other.id);
   });
-  return {parents,boards,assign,save,move};
+  // Convert each legacy path once. Pins may refer to the same clip through many branches.
+  function unify(){
+    const legacy=all.all().filter(b=>b.scope!=="tag");
+    if(!legacy.length)return;
+    const names=new Map();
+    for(const b of legacy){
+      const tag=b.name.replace(/[,，\r\n]/g,"、").split(/[/／]/).map(s=>s.trim()).filter(Boolean).join("/") || "未命名";
+      names.set(b.id,tag);
+      ensure("tag",tag,b.color);
+    }
+    const additions=new Map();
+    for(const {clipId,boardId} of db.prepare("SELECT clipId,boardId FROM pins").iterate()){
+      if(!names.has(boardId))continue;
+      if(!additions.has(clipId))additions.set(clipId,new Set());
+      additions.get(clipId).add(names.get(boardId));
+    }
+    const read=db.prepare("SELECT tags FROM details WHERE clipId=?");
+    const store=db.prepare("INSERT INTO details(clipId,kind,tags,triggerKey,fields) VALUES(?,'saved',?,'','[]') "+
+      "ON CONFLICT(clipId) DO UPDATE SET tags=excluded.tags,kind=CASE WHEN kind='clip' THEN 'saved' ELSE kind END");
+    const stale=db.prepare("DELETE FROM spellings WHERE id=?");
+    for(const [id,tags] of additions){
+      store.run(id,JSON.stringify([...new Set([...JSON.parse(read.get(id)?.tags || "[]"),...tags])]));
+      stale.run(id);
+    }
+    db.exec("INSERT INTO extras(id,star) SELECT DISTINCT clipId,1 FROM layout WHERE top=1 ON CONFLICT(id) DO UPDATE SET star=1;"+
+      "DELETE FROM boards WHERE scope IN ('favorite','library')");
+  }
+  return {parents,boards,assign,save,move,unify:db.transaction(unify)};
+
 }
 module.exports = {groups,validateTags};

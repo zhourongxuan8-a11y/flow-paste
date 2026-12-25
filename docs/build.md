@@ -2,6 +2,19 @@
 
 使用 Windows x64、Node.js 24 和 [1.2.0 安装包](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.2.0) 中的 Electron 45 运行时。旧安装包 SHA-256 为 `58B82312F1FE5ABDD3B2451952FF5C1C0062396970F5EDF2A66000F7BD4A3E9B`。
 
+### 可选搜索的运行组件
+
+构建 1.11.0 时，在 source 目录先准备 CPU 运行库。运行以下命令后再打包。运行库随安装器提供，用户另行选择下载模型。构建脚本核对原生文件、JS 和许可文件的哈希，安装包内不包含模型、词表或用户数据。
+
+```powershell
+npm install --prefix work/semantic-tools --ignore-scripts --no-audit --no-fund onnxruntime-node@1.22.0 @agnai/sentencepiece-js@1.1.1 esbuild@0.25.10
+curl.exe -fsSL https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/LICENSE -o work/semantic-tools/ort-license.txt
+curl.exe -fsSL https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/ThirdPartyNotices.txt -o work/semantic-tools/ort-notices.txt
+node scripts/semantic-runtime.cjs
+```
+
+### 应用运行环境
+
 用 7-Zip 解出安装器中的 `app-64.7z`，再解到 `work/runtime`。若 7-Zip 已直接列出应用文件，直接解到该目录。确认能看到 `work/runtime/Flow Paste Local.exe` 和 `work/runtime/resources/app.asar`。也可使用 1.9.0 运行时，入口为 Flow Paste.exe。测试前另用 asar extract 解出 resources/app.asar，并将 NODE_PATH 指向解出目录中的 node_modules。
 
 在仓库根目录运行 PowerShell。输出目录 `work/staged` 应为新目录。
@@ -25,7 +38,7 @@ Get-FileHash release/*Setup.exe
 
 ## 验证
 
-在测试环境设置 PASTE_TEST_OUTPUT 为新的截图目录。运行打包后的程序并传入 --self-test --groups-only，检查三级展开、搜索、历史打标签、常用语分类、创建下级和整支移动。--self-test --views-only 检查三种视图，--self-test --sidebar-only 检查侧栏。每次自测都使用独立的临时数据目录。
+执行 `node scripts/test-library.cjs` 验证迁移、备份、标签和清理。再在测试环境设置 PASTE_TEST_OUTPUT 为新的截图目录。运行打包后的程序并传入 --self-test --groups-only，检查历史与常用切换、星标、快捷键、层级和交叉筛选。--self-test --views-only 检查三种视图，--self-test --sidebar-only 检查侧栏。每次自测都使用独立的临时数据目录。
 
 备份测试在临时目录创建两套 SQLite 数据，涵盖图片、富文本、多分组、过期、去重、损坏和容量不足。使用测试账户验证底部与右侧切换、滚动、快捷键、登录启动和跨应用粘贴。解包后逐文件核对 SHA-256，发布时只上传安装器，排除个人数据、备份和构建日志。
 
@@ -36,6 +49,10 @@ $fw='C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $refs=@('Windows.Foundation','Windows.Media','Windows.Globalization','Windows.Graphics','Windows.Storage') | ForEach-Object {"/r:C:\Windows\System32\WinMetadata\$_.winmd"}
 & "$fw\csc.exe" /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 "/r:$fw\System.Runtime.WindowsRuntime.dll" "/r:C:\Windows\Microsoft.NET\assembly\GAC_MSIL\System.Runtime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.dll" $refs /out:resources\Expand.exe native\Expand.cs native\Desktop.cs
 ```
+
+### 语义搜索自测
+
+设置上文的 NODE_PATH 后执行 `node scripts/test-semantic.cjs`。要验证真实推理，请将固定版本 [E5 文件](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78) 中的 onnx/model_int8.onnx 和 sentencepiece.bpe.model 放到同一目录 work/e5，运行 `node scripts/test-e5.cjs`。打包后设置 PASTE_TEST_E5 为该目录的绝对路径，PASTE_TEST_OUTPUT 为新的截图目录。运行 `--self-test --semantic-only`，会检查实际搜索、语言筛选和空闲进程退出。追加 `--download-e5` 可单独验证设置页在线下载安装。
 
 ## 从 1.8.0 开始发布更新
 

@@ -1,8 +1,9 @@
 // No second React runtime. Use the instance already bundled with the panel.
+import {semanticTools} from "./semantic.js";
 import {groups,initialTags,readTags} from "./groups.js";
 export function createTools(React, api) {
   const { createElement: h, useState: state, useEffect: effect, useRef: ref } = React;
-  const {Tags,Folder} = groups(React,api);
+  const {Tags} = groups(React,api);
   const button = (text, onClick, cls = "secondary-button", props = {}) =>
     h("button", { type: "button", className: cls, onClick, ...props }, text);
   const field = (label, value, change, props = {}) =>
@@ -28,15 +29,13 @@ export function createTools(React, api) {
       key === "光标" ? "{{光标}}" : Object.hasOwn(defaults, key) ? defaults[key] : values.get(key) || "",
     );
   }
-  function Editor({ clip = {}, kind, board, folder, tag, app, done, close }) {
+  function Editor({ clip = {}, kind, initial, app, done, close }) {
     const [title, setTitle] = state(clip.title || ""),
       [body, setBody] = state(clip.text || "");
-    const [place,setPlace] = state(clip.id ? app.folders.find(b=>clip.boardIds?.includes(b.id))?.name || "" : folder);
-    const [tags, setTags] = state(initialTags(clip.tags ?? (tag ? [tag] : []))),
+    const [tags, setTags] = state(initialTags(clip.tags ?? initial)),
       [key, setKey] = state(clip.trigger || "");
     const [fields, setFields] = state(clip.fields?.length ? clip.fields : [{ name: "", value: "" }]);
-    const [target, setTarget] = state(board || ""),
-      [issue, setIssue] = state(""),
+    const [issue, setIssue] = state(""),
       [busy, setBusy] = state(false);
     const profile = kind === "profile",
       phrase = kind === "phrase";
@@ -61,10 +60,8 @@ export function createTools(React, api) {
           text: body,
           picture: canAttach ? picture : undefined,
           tags: readTags(tags),
-          folder: kind==="clip" ? undefined : place.trim(),
           fields,
           trigger: phrase && !preview ? key : "",
-          boardId: target,
         });
         done(kind === "clip" ? "标签已更新" : "已保存到常用");
       } catch (e) {
@@ -84,7 +81,7 @@ export function createTools(React, api) {
       h(
         "h2",
         null,
-        kind === "clip" ? "管理标签" : (clip.id ? "编辑" : "新建") + (profile ? "资料卡" : "常用语"),
+        kind === "clip" ? "管理标签" : (clip.id ? "编辑" : "新建") + (profile ? "资料卡" : "模板"),
       ),
       kind !== "clip" &&
         field("标题", title, setTitle, {
@@ -95,10 +92,10 @@ export function createTools(React, api) {
       phrase && field("正文", body, setBody, { rows: 4, placeholder: "你好，{{称呼}}，今天是 {{日期}}。" }),
       phrase &&
         hint(
-          "用 {{称呼}} 留下待填内容。{{日期}} 和 {{时间}} 自动填写。用 {{引用:标题}} 插入常用语，{{光标}} 指定输入位置。",
+          "用 {{称呼}} 留下待填内容。{{日期}} 和 {{时间}} 自动填写。用 {{引用:标题}} 插入模板，{{光标}} 指定输入位置。",
         ),
       canAttach && h("div",{className:"phrase-picture"},
-        preview && h("img",{src:preview,alt:"常用语配图"}),
+        preview && h("img",{src:preview,alt:"模板配图"}),
         h("div",null,
           button(preview?"更换图片":"＋ 添加图片",choosePicture,"secondary-button",{disabled:busy}),
           preview && button("移除",()=>setPicture(null),"text-button"),
@@ -136,21 +133,7 @@ export function createTools(React, api) {
           }),
           hint("字段按普通文本保存在本机和备份中，请勿填写密码。"),
         ),
-      kind !== "clip" && h(Folder,{value:place,change:setPlace,options:app.folders}),
       h(Tags,{value:tags,change:setTags,options:app.stats.tags,autoFocus:kind==="clip"}),
-      kind !== "clip" &&
-        app.boards.length > 0 &&
-        h(
-          "label",
-          { className: "tool-field" },
-          "同时收藏到",
-          h(
-            "select",
-            { value: target, onChange: (e) => setTarget(e.target.value) },
-            h("option", { value: "" }, "不额外添加分组"),
-            app.boards.map((b) => h("option", { key: b.id, value: b.id }, b.name)),
-          ),
-        ),
       issue && error(issue),
       actions(button("取消", close), button("保存", save, "primary-button", { disabled: busy })),
     );
@@ -169,7 +152,7 @@ export function createTools(React, api) {
       { className: "tool-form" },
       h("h2", null, clip.title),
       error(clip.templateError),
-      clip.image && h("div",{className:"phrase-picture"},h("img",{src:api.imageUrl(clip.thumb),alt:"常用语配图"}), hint("先粘贴文字，再粘贴图片。")),
+      clip.image && h("div",{className:"phrase-picture"},h("img",{src:api.imageUrl(clip.thumb),alt:"模板配图"}), hint("先粘贴文字，再粘贴图片。")),
       profile
         ? clip.fields.map((f, i) =>
             h(
@@ -265,7 +248,8 @@ export function createTools(React, api) {
       ),
     );
   }
-  function Quick({ choose }) {
+  const {useSemantic,Settings,label}=semanticTools(React,api);
+  function Quick({ choose,enabled }) {
     const [q, set] = state(""),
       [items, update] = state([]),
       [active, select] = state(0),
@@ -274,18 +258,22 @@ export function createTools(React, api) {
       list = ref(),
       sequence = ref(0),
       [pending, busy] = state(true);
+    const smart=useSemantic(true,enabled,q,{quick:true},set,()=>input.current.focus());
+    const lastKey=ref("");
     effect(() => {
+      const key=JSON.stringify([smart.search,smart.language]);
+      const append=lastKey.current===key && !!smart.ids;
+      lastKey.current=key;
       input.current.focus();
       const id = ++sequence.current;
       busy(true);
       warn("");
       api
-        .query({ quick: true, search: q, limit: 40 })
+        .query({ quick: true, search: smart.search, language:smart.language,semanticIds:smart.ids,limit: 40 })
         .then((r) => {
           if (sequence.current === id) {
             update(r.items);
-            select(0);
-            list.current.scrollTop = 0;
+            if(!append){select(0);list.current.scrollTop=0}
             busy(false);
           }
         })
@@ -299,7 +287,7 @@ export function createTools(React, api) {
       return () => {
         sequence.current++;
       };
-    }, [q]);
+    }, [q,smart.language,smart.ids]);
     const go = async (i, plain = false) => {
       if (pending || !items[i]) return;
       try {
@@ -332,7 +320,7 @@ export function createTools(React, api) {
         h("input", {
           autoFocus: true,
           ref: input,
-          placeholder: "搜索历史、常用语和标签",
+          placeholder: enabled?"搜索关键词或描述常用内容":"搜索历史、常用和标签",
           value: q,
           maxLength: 1000,
           onChange: (e) => {
@@ -341,6 +329,7 @@ export function createTools(React, api) {
             set(e.target.value);
           },
         }),
+        smart.select,
         button("Esc", () => api.hide(), "text-button"),
       ),
       h(
@@ -348,16 +337,16 @@ export function createTools(React, api) {
         { className: "quick-list", ref: list, "aria-busy": pending },
         items.map((c, i) =>
           button(
-            h(React.Fragment, null, h("span", null, c.title), h("small", null, c.source)),
+            h(React.Fragment, null, h("span", null, c.title), h("small", null, label(c))),
             () => go(i),
             active === i ? "current" : "",
             { key: c.id },
           ),
         ),
-        !pending && !items.length && hint(issue || "没有匹配的内容"),
+        !pending && !items.length && hint(issue || smart.info || "没有匹配的内容"),
       ),
-      h("footer", null, "↑ ↓ 选择　　 Enter 粘贴　　 Shift + Enter 纯文本"),
+      h("footer", null, smart.info || "↑ ↓ 选择　　 Enter 粘贴　　 Shift + Enter 纯文本"),
     );
   }
-  return { Editor, Use, Merge, Quick, variables };
+  return { Editor, Use, Merge, Quick, variables, useSemantic, Settings, label };
 }

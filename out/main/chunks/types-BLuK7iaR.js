@@ -3,6 +3,7 @@ const defaults = {
   shortcut: "Control+Alt+V",
   theme: "system",
   autoUpdate: true,
+  semantic: false,
   browseMode: "cards",
   retentionDays: 30,
   maxBytes: 1024 * 1024 * 1024,
