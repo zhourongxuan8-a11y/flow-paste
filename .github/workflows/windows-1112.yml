@@ -38,74 +38,27 @@ jobs:
           }
           Copy-Item work/runtime/resources/semantic/ort-*.txt work/semantic-tools/
           npm install --prefix work/semantic-tools --ignore-scripts --no-audit --no-fund onnxruntime-node@1.22.0 '@agnai/sentencepiece-js@1.1.1' esbuild@0.25.10
-          npm install --prefix work/tools --no-save --no-audit --no-fund rcedit@4.0.1 electron-builder@26.0.12
-          node scripts/repack.cjs work/runtime work/staged
-          & 'work/tools/node_modules/rcedit/bin/rcedit-x64.exe' 'work/staged/Flow Paste.exe' --set-file-version 1.11.2 --set-product-version 1.11.2 --set-version-string ProductName 'Flow Paste' --set-version-string FileDescription 'Flow Paste' --set-version-string OriginalFilename 'Flow Paste.exe' --set-version-string InternalName 'Flow Paste'
-      - name: Compile NSIS and check installed payload
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          node work/tools/node_modules/electron-builder/cli.js --projectDir installer --win nsis --x64 --prepackaged (Resolve-Path work/staged).Path --publish never
-          7z x "release/$env:SETUP" -owork/checked -y
-          if (!(Test-Path work/checked/resources/app.asar)) {
-            $archive = Get-ChildItem work/checked -Recurse -Filter app-64.7z
-            if ($archive.Count -ne 1) { throw 'Invalid NSIS payload' }
-            7z x $archive.FullName -owork/checked -y
+          function Test-DesktopVersion($folder, $name) {
+            $env:PASTE_TEST_OUTPUT = (New-Item -ItemType Directory "work/$name/output" -Force).FullName
+            $app = Start-Process -FilePath (Resolve-Path "$folder/Flow Paste.exe").Path -ArgumentList '--self-test','--journey-only','--disable-gpu','--disable-background-timer-throttling','--enable-logging=file',"--log-file=$env:PASTE_TEST_OUTPUT/electron.log" -PassThru -WindowStyle Hidden
+            if (!$app.WaitForExit(65000)) { $app.Kill($true); throw 'timeout' }
+            Write-Host "$name exit status $($app.ExitCode)"
+            Get-ChildItem "work/$name" -Recurse -File | Where-Object Extension -in '.txt','.log' | Get-Content -Tail 25
           }
-          $stage = (Resolve-Path work/staged).Path
-          foreach ($item in Get-ChildItem $stage -Recurse -File) {
-            $rel = [IO.Path]::GetRelativePath($stage, $item.FullName)
-            if ((Get-FileHash -LiteralPath $item.FullName).Hash -ne (Get-FileHash -LiteralPath "work/checked/$rel").Hash) { throw "Mismatch in $rel" }
-          }
-      - name: Run the packaged desktop journey
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:PASTE_TEST_OUTPUT = (Resolve-Path work/qa).Path
-          $app = Start-Process -FilePath (Resolve-Path 'work/checked/Flow Paste.exe').Path -ArgumentList '--self-test','--journey-only','--disable-gpu','--disable-renderer-backgrounding','--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--enable-logging=file',"--log-file=$env:PASTE_TEST_OUTPUT/electron.log" -PassThru -WindowStyle Hidden
-          if (!$app.WaitForExit(120000)) { $app.Kill($true); throw 'Desktop timeout' }
-          Get-ChildItem work/qa/*.txt,work/work/*failure.txt | Get-Content
-          if (Test-Path work/qa/electron.log) { Get-Content work/qa/electron.log -Tail 20 }
-          if ($app.ExitCode -ne 0) { throw "Desktop exit $($app.ExitCode)" }
-          $results = @(Get-Content work/qa/journey.txt | ForEach-Object { $_ | ConvertFrom-Json })
-          if ($results.Count -lt 18 -or @($results | Where-Object { $_.actual -cne $_.expected }).Count) { throw 'Desktop checks failed' }
-          $digest = (Get-FileHash "release/$env:SETUP").Hash.ToLowerInvariant()
-          $readme = Get-Content README.md -Raw
-          $readme.Substring($readme.IndexOf('## 1.11.2'), $readme.IndexOf('## 1.11.1') - $readme.IndexOf('## 1.11.2')), "Windows x64 SHA-256 $digest" | Set-Content release/notes.md -Encoding utf8
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: |
-            release/Flow-Paste-1.11.2-Windows-x64-Setup.exe
-            release/notes.md
-          retention-days: 3
-          compression-level: 0
-          if-no-files-found: error
-  publish:
-    runs-on: windows-latest
-    needs: build
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: installer
-      - name: Publish tested version and verify GitHub digest
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $repo = 'zhourongxuan8-a11y/flow-paste'
-          if ($env:GITHUB_REPOSITORY -ne $repo -or (gh api "repos/$repo/commits/main" --jq .sha) -ne $env:SOURCE_REV) { throw 'Source changed' }
-          if ((gh api "repos/$repo/releases/latest" --jq .tag_name) -ne 'v1.11.1') { throw 'Latest release changed' }
-          $digest = (Get-FileHash $env:SETUP).Hash.ToLowerInvariant()
-          if (!(Get-Content notes.md -Raw).Contains($digest)) { throw 'Installer digest mismatch' }
-          gh release create v1.11.2 $env:SETUP --repo $repo --target $env:SOURCE_REV --latest --title 'Flow Paste 1.11.2' --notes-file notes.md
-          $release = gh api "repos/$repo/releases/latest" | ConvertFrom-Json
-          if ($release.tag_name -ne 'v1.11.2' -or $release.assets.Count -ne 1 -or $release.assets[0].name -ne $env:SETUP -or $release.assets[0].digest -ne "sha256:$digest") { throw 'Release verification failed' }
-          Write-Output $release.html_url
-          Write-Output $digest
+          $test = 'out/main/chunks/selftest-BcnHpp9S.js'
+          $inject = @'
+          await wait(800);
+          const diagnostic = data=>node_fs.appendFileSync(node_path.join(out,'debug.txt'),JSON.stringify(data)+'\n');
+          diagnostic(await c.state());
+          diagnostic(await run('({html:document.body.innerText.slice(0,700), root:document.getElementById("root").childElementCount, screen:[innerWidth,innerHeight], focused:document.hasFocus(), count:document.querySelectorAll(".clip-card").length})'));
+          try { diagnostic(await run('window.paste.query({limit:60})')); } catch (err) { diagnostic(String(err)); }
+          await ready(".clip-card");
+          '@
+          $js = (Get-Content $test -Raw).Replace('await ready(".clip-card");',$inject)
+          Set-Content $test -Value $js -Encoding utf8NoBOM
+          $main = 'out/main/index.js'
+          $js = (Get-Content $main -Raw).Replace('await window.loadFile(', 'window.webContents.on("console-message",(ev)=>node_fs.appendFileSync(node_path.join(testOutput,"console.txt"),String(ev.message)+" at "+ev.lineNumber+"\n")); await window.loadFile(')
+          Set-Content $main -Value $js -Encoding utf8NoBOM
+          node scripts/repack.cjs work/runtime work/debug
+          Test-DesktopVersion work/debug new
+          Test-DesktopVersion work/runtime old
