@@ -44,6 +44,14 @@ function landscape() {
 }
 async function selfTest(c) {
   if(process.argv.includes("--journey-only")){
+    // On a fresh Windows machine the native helper may start after the renderer.
+    // The fixture uses readCapture's real sequence checks, so wait before copying.
+    try {
+      await until(() => c.bridge.ready, 15000);
+      await c.bridge.call("ping");
+    } catch (cause) {
+      throw new Error("桌面自测启动失败，Windows 剪贴板辅助进程未就绪", { cause });
+    }
     // Private in-memory clipboard. Exercise the real renderer, IPC and format conversion.
     const out=process.env.PASTE_TEST_OUTPUT, wc=c.window.webContents;
     const run=s=>wc.executeJavaScript(s);
