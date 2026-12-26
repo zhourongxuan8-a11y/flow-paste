@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE_REV: e4bff9690002cce0d2d25fd69be7c506c2b0f9f6
+  SOURCE_REV: 94bb8ccc7ea522c3fe5215c0159053a6c116524b
   SETUP: Flow-Paste-1.11.2-Windows-x64-Setup.exe
 jobs:
   build:
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e4bff9690002cce0d2d25fd69be7c506c2b0f9f6
+          ref: 94bb8ccc7ea522c3fe5215c0159053a6c116524b
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
