@@ -36,6 +36,10 @@ async function test(){
   const range=clickSelection(cards,["b"],1,3,false,true);
   assert.deepEqual(clickSelection(cards,range.ids,3,2,false,true,range.anchor).ids,["b","c"]);
   assert.equal(highlighted((_,props,child)=>child,"Hello [A+B]","[a+b]")[1],"[A+B]");
+  const shortReply="Olá! Quando você vai publicar o vídeo?";
+  const showMatch=(text)=>highlighted((_,props,child)=>child,text,"vídeo").join("");
+  assert.equal(showMatch(shortReply),shortReply);
+  assert.equal(showMatch("x".repeat(200)+"vídeo?"),"…"+"x".repeat(12)+"vídeo?");
   await open("search-context",async call=>{
     const a=item("同一开头\n"+"重复".repeat(3500)+" PROJECT-123 交付时间周四");
     const b=item("同一开头\n项目稍后回复"),image=item("","image");

@@ -7,7 +7,7 @@ export function highlighted(h,text,query){
   const start=text.toLowerCase().indexOf(term.toLowerCase());
   if(start<0)return text;
   const end=start+term.length;
-  const before=start>18?"…"+text.slice(start-12,start):text.slice(0,start);
+  const before=start>64?"…"+text.slice(start-12,start):text.slice(0,start);
   return [before,h("mark",{className:"search-hit",key:"match"},text.slice(start,end)),text.slice(end)];
 }
 export function clickSelection(items,selected,current,index,ctrl,shift,anchorId){
