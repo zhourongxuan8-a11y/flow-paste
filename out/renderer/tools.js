@@ -366,7 +366,8 @@ export function createTools(React, api) {
       h(
         "header",
         null,
-        h("span", null, "⌕"),
+        h("svg", {width:19,height:19,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round","aria-hidden":true},
+          h("circle",{cx:10,cy:10,r:7}),h("path",{d:"m15 15 6 6"})),
         h("input", {
           autoFocus: true,
           ref: input,
@@ -405,7 +406,9 @@ export function createTools(React, api) {
         ),
         !pending && !items.length && hint(issue || smart.info || (smart.language?"该语言下没有结果，试试「全部语言」":q?"没有匹配的内容，换个关键词试试":"暂无复制记录")),
       ),
-      h("footer", null, smart.info || "↑ ↓ 选择　 Enter 粘贴　 Ctrl+C 复制　 Shift+Enter 纯文本"),
+      h("footer", {className:"keyboard-hints"}, smart.info ||
+        [["↑ ↓","选择"],["Enter","粘贴"],["Ctrl+C","复制"],["Shift+Enter","纯文本"]].map(
+          ([key,text])=>h("span",{key},h("kbd",null,key),text))),
     );
   }
   return { Editor, Use, Merge, Quick, variables, useSemantic, Settings, label };

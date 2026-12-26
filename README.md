@@ -2,9 +2,15 @@
 
 Windows 本地剪贴板与内容复用工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.11.1 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.11.1/Flow-Paste-1.11.1-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.11.1) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.12.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.12.0/Flow-Paste-1.12.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.12.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
+
+## 1.12.0 界面与动效
+
+- 调整暖纸和夜墨主题的对比度。卡片标题、来源和时间更容易区分，图片卡保留完整缩略图。紧凑和列表视图选中记录后仍能看到对应的数字快捷键。
+- 切换「历史」和「常用」时，选中底色跟随移动。收藏、搜索和复制成功都有对应反馈。快捷搜索底部用按键样式展示操作提示。
+- 弹窗可在关闭过程中重新打开。关闭后焦点回到原操作位置，开启系统的减少动态效果后保留淡入淡出。
 
 ## 1.11.2 滚动位置与搜索体验
 

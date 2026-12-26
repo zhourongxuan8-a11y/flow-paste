@@ -36,7 +36,9 @@ function keepButton(item,keep) {
   const title=(item.saved?"移出常用，保留历史":"加入常用")+" · Ctrl+D";
   return f.jsx("button",{className:"keep-button",title,"aria-label":title,"aria-pressed":item.saved,
     onClick:e=>{e.stopPropagation();keep([item.id],!item.saved)},onDoubleClick:e=>e.stopPropagation(),
-    children:item.saved?"★":"☆"});
+    children:f.jsx("svg",{width:16,height:16,viewBox:"0 0 24 24","aria-hidden":true,
+      fill:item.saved?"currentColor":"none",stroke:"currentColor",strokeWidth:1.8,strokeLinejoin:"round",
+      children:f.jsx("path",{d:"m12 2 3.1 6.4 7.1 1-5.1 5 1.2 7-6.3-3.3-6.3 3.3 1.2-7-5.1-5 7.1-1Z"})})});
 }
 function denseItem(S, index, selected, list, use, pick, keep, search) {
   const image = S.thumb && (S.type==="image" || S.kind==="phrase");
@@ -66,7 +68,10 @@ function denseItem(S, index, selected, list, use, pick, keep, search) {
     ]}),
     list && f.jsx("span",{className:"source-name",children:Tools.label(S).replace(/\.exe$/i,"")}),
     keepButton(S,keep),
-    selected ? f.jsx(Dn,{size:15,className:"row-check"}) : f.jsx("span",{className:"row-num",children:index<9?"Ctrl "+(index+1):""})
+    f.jsxs("span",{className:"row-num",children:[
+      selected && f.jsx(Dn,{size:13,className:"row-check"}),
+      index<9?"Ctrl "+(index+1):""
+    ]})
   ];
 }
 function Vy() {
@@ -453,10 +458,9 @@ function Vy() {
           se.current = !0;
           try {
             await Nl(async () => {
-              const mt = document.querySelector(`[data-clip-id="${S.id}"]`);
-              if (mt && J) Motion.confirmCopy(mt);
               const Rt = await Yt.paste(S.id, _, J);
               if (Rt.ok) {
+                if (J) Motion.confirmCopy(document.querySelector(`[data-clip-id="${S.id}"]`));
                 kt("");
                 if (J || side) zl(Rt.message);
               } else kt(Rt.message);
@@ -748,7 +752,6 @@ function Vy() {
   const choose = (clip, plain, copyOnly=false) => (clip.kind === "profile" ? Sa(clip) : te(clip, plain, copyOnly));
   const closeTool = () => {
     openTool(null);
-    if (quickMode) document.querySelector(".quick-view input")?.focus();
   };
   const preview = More.usePreview(m?.settings.hoverPreview && !tool && !it && !rt && !Xt && !j, side);
   const { peek, clearPeek } = preview;
@@ -777,7 +780,11 @@ function Vy() {
     if (tool || it) {
       const current = document.activeElement;
       const origin = R.current?.querySelector('article[aria-selected="true"]');
-      if (!lastAnchor.current) lastAnchor.current = current?.closest("article") || origin || H.current;
+      if (!lastAnchor.current) {
+        const trigger = current?.closest("button, input, article");
+        lastAnchor.current = quickMode ? document.querySelector(".quick-view input") :
+          trigger && !trigger.closest(".modal, .popover") ? trigger : origin || H.current;
+      }
       const box = document.querySelector(".modal-backdrop:not(.exiting) .modal");
       if (box && origin && (it === "preview" || tool?.clip)) {
         const r = origin.getBoundingClientRect(),
@@ -788,15 +795,19 @@ function Vy() {
           " " +
           fraction(r.top + r.height / 2 - b.top, b.height);
       }
-      if (box && !box.contains(current))
-        box
-          .querySelector("[autofocus],input:not([disabled]),textarea:not([disabled]),button:not([disabled])")
-          ?.focus({ preventScroll: true });
+      if (box) {
+        if (!box.contains(current))
+          box.querySelector("[autofocus],input:not([disabled]),textarea:not([disabled]),button:not([disabled])")
+            ?.focus({ preventScroll: true });
+        const layer = box.closest(".modal-backdrop");
+        const background = [...layer.parentElement.children].filter(node => node !== layer && !node.inert);
+        for (const node of background) node.inert = true;
+        return () => { for (const node of background) node.inert = false };
+      }
     } else if (lastAnchor.current) {
       const target = lastAnchor.current;
       lastAnchor.current = null;
       if (
-        !quickMode &&
         (document.activeElement === document.body || document.activeElement?.closest(".modal"))
       )
         (target.isConnected ? target : H.current)?.focus({ preventScroll: true });
@@ -810,7 +821,7 @@ function Vy() {
     m &&
     f.jsx("div", {
       className: "modal-backdrop tool-layer" + (toolState.exiting ? " exiting" : ""),
-      inert: toolState.exiting,
+      ref: toolState.ref, inert: toolState.exiting,
       onClick: closeTool,
       children: f.jsxs("section", {
         className: "modal tool-dialog",
@@ -992,7 +1003,7 @@ function Vy() {
               f.jsx("input", {
                 ref: H,
                 "aria-label": "搜索剪贴板",
-                placeholder: smart.select && m?.settings.semantic?"输入关键词或描述用途":inLibrary?"搜索常用内容或标签":"搜索复制过的内容",
+                placeholder: smart.select && m?.settings.semantic?"输入关键词或描述用途":inLibrary?"搜索常用内容或标签":window.innerWidth<1101?"搜索剪贴板":"搜索复制过的内容",
                 value: Y,
                 title:inLibrary?"试试「葡语＋催稿」或「#工作 #市场/巴西」":"搜索历史记录",
                 maxLength:1000,
@@ -1039,7 +1050,7 @@ function Vy() {
           }),
           f.jsx("button", {
             className: "icon-button",
-            title: "设置",
+            title: "设置", "aria-haspopup": "dialog",
             "aria-label": "设置",
             onClick: () => pt("settings"),
             children: f.jsx(Bh, { size: 19 }),
@@ -1069,7 +1080,7 @@ function Vy() {
       }),
       ma.value &&
         f.jsxs("div", {
-          inert: ma.exiting,
+          ref: ma.ref, inert: ma.exiting,
           className: `filter-popover popover ${ma.exiting ? "exiting" : ""}`,
           onPointerDown: (S) => S.stopPropagation(),
           children: [
@@ -1248,6 +1259,7 @@ function Vy() {
                       role: "option",
                       "aria-selected": Rt,
                       "data-clip-id": S.id,
+                      "data-just-saved": Ll && lastKeep.current===S.id ? true : undefined,
                       "data-semantic": S.semanticRank || undefined,
                       "data-index": J,
                       "aria-posinset": J + 1,
@@ -1525,7 +1537,7 @@ function Vy() {
       !tool && !it && !j && !(vt || m?.warning) &&
         fe.value &&
         f.jsxs("div", {
-          className: `status-message ${fe.exiting ? "exiting" : ""}`,
+          ref: fe.ref, inert: fe.exiting, className: `status-message ${fe.exiting ? "exiting" : ""}`,
           role: "status",
           children: [
             f.jsx(Dn, { size: 15 }),
@@ -1541,7 +1553,7 @@ function Vy() {
       clipMenu.value &&
         f.jsxs("div", {
           className: "context-menu popover" + (clipMenu.exiting ? " exiting" : ""),
-          inert: clipMenu.exiting,
+          ref: clipMenu.ref, inert: clipMenu.exiting,
           style: {
             "--origin": Motion.menuOrigin(clipMenu.value),
             left: Math.min(clipMenu.value.x, window.innerWidth - 245),
@@ -1647,7 +1659,7 @@ function Vy() {
       Pt &&
         f.jsx("div", {
           className: `modal-backdrop ${Cl.exiting ? "exiting" : ""}`,
-          inert: Cl.exiting,
+          ref: Cl.ref, inert: Cl.exiting,
           onClick: () => pt(null),
           children: f.jsxs("section", {
             className: `modal ${Pt === "settings" ? "settings-modal" : Pt === "preview" ? "preview-modal" : ""}`,
@@ -1981,7 +1993,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.11.2", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.12.0", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -2061,7 +2073,7 @@ function Ky({ state: m, save: M, clear: p }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.11.2"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.12.0"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]
@@ -2204,7 +2216,7 @@ function Ky({ state: m, save: M, clear: p }) {
                         className: "storage-bar",
                         children: f.jsx("i", {
                           style: {
-                            width: `${Math.max(1, Math.min(100, (m.stats.bytes / m.settings.maxBytes) * 100))}%`,
+                            clipPath: `inset(0 ${100 - Math.max(1, Math.min(100, (m.stats.bytes / m.settings.maxBytes) * 100))}% 0 0 round 3px)`,
                           },
                         }),
                       }),

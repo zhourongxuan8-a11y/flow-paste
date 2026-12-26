@@ -89,6 +89,12 @@ async function selfTest(c) {
     c.window.setSize(780,320);
     await wait(300);
     await snap("history");
+    await click("[aria-label=设置]");
+    await ready(".settings-layout");
+    check("打开设置时背景不可操作",await run("document.querySelector('.toolbar').inert"),true);
+    await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await until(()=>run("!document.querySelector('.modal-backdrop')"));
+    check("关闭设置归还焦点",await run("document.activeElement.matches('[aria-label=设置]')"),true);
     const search=".search-box input";
     await fill(search,"不存在的目标",true);
     await wait(180);
@@ -173,6 +179,13 @@ async function selfTest(c) {
     check("快捷搜索语言前缀与快速回车",sink.writes.length,2);
     await c.store.call("librarySave",{kind:"profile",title:"联络资料卡",fields:[{name:"姓名",value:"例子"},{name:"地址",value:"示例路"}],tags:[]});
     c.notify("data");
+    await fill(".quick-view input","联络资料卡");
+    await until(()=>run("document.querySelector('.quick-list button')?.innerText.includes('联络资料卡')"));
+    await click(".quick-list button");
+    await ready(".profile-row");
+    await click(".tool-dialog .modal-close");
+    await until(()=>run("!document.querySelector('.tool-dialog')"));
+    check("关闭资料卡后可继续快捷搜索",await run("document.activeElement.matches('.quick-view input')"),true);
     await c.showPanel(false);
     await ready(".search-box input");
     await fill(search,"联络资料卡");

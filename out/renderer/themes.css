@@ -1,5 +1,65 @@
 /* The original themes keep the original scroll geometry. */
 .history-body { display:contents }
+/* Paper and charcoal use the same ink hierarchy. The illustrated themes
+   retain their own borders, marks and source artwork below. */
+:root:is([data-theme=light],[data-theme=dark]) {
+  --paper-shadow:0 2px 4px #392c1d08,0 1px 1px #392c1d06;
+  --selected-shadow:0 0 0 1px var(--accent),0 3px 9px color-mix(in srgb,var(--accent) 12%,transparent);
+  --paper-edge:color-mix(in srgb,var(--line) 78%,var(--card));
+  --brand-ink:#fffaf1;
+  & .app::before { opacity:.08 }
+  & .brand-mark {
+    width:35px; height:35px; background:var(--accent); border-radius:10px;
+    color:var(--brand-ink); box-shadow:inset 0 1px 0 #ffffff36,0 2px 4px #54220d17
+  }
+  & .brand-mark svg { width:30px; height:30px }
+  & .paper-back { fill:none; stroke:currentColor; opacity:.8 }
+  & .paper-front { fill:var(--accent) }
+  & .brand-name { font-size:22px; font-weight:600; letter-spacing:-.8px }
+  & .brand-caption { letter-spacing:2px }
+  & .app .toolbar { border-bottom-color:var(--paper-edge) }
+  & .app.docked .toolbar { border-bottom:0 }
+  & .app.docked .collection-head { height:44px }
+  & .app .add-board { background:var(--accent-soft); color:var(--accent-ink); border-radius:9px }
+  & .app .add-board:hover { background:var(--accent); color:var(--brand-ink) }
+  & .app .search-box { box-shadow:inset 0 1px 2px #34200908 }
+  & .app .search-box:focus-within { box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent) }
+  & .app .status-dot:not(.pause-dot) { background:#488461; box-shadow:0 0 0 3px #48846116 }
+  & .app .collection-hint { gap:9px }
+  & .app .card-top .source-icon { width:23px; height:23px; border-radius:7px }
+  & .app .card-top .source-icon svg { width:14px; stroke-width:1.9 }
+  & .app .card-bottom { border-top-color:var(--paper-edge) }
+  & .app .image-card .card-content, & .app .link-cover { border-radius:8px }
+  & .app .link-heading { font-family:inherit; letter-spacing:-.15px }
+  & .app .link-cover::after {
+    border-radius:16px; width:72px; height:94px; right:18px; top:12px; opacity:.75;
+    transform:rotate(27deg); box-shadow:8px -1px 0 -1px var(--accent-soft),8px -1px color-mix(in srgb,var(--accent) 24%,transparent)
+  }
+  & .app:not(.view-list) .clip-card {
+    border-radius:13px; border-color:var(--paper-edge); box-shadow:var(--paper-shadow)
+  }
+  & .app:not(.view-list) .clip-card:hover {
+    border-color:color-mix(in srgb,var(--accent) 50%,var(--line)); box-shadow:0 4px 10px #25180712
+  }
+  & .app:not(.view-list) .clip-card.selected {
+    background:color-mix(in srgb,var(--card) 96%,var(--accent-soft));
+    border-color:var(--accent); box-shadow:var(--selected-shadow)
+  }
+  & .app .clip-card[data-semantic] { border-inline-start-color:var(--accent-ink) }
+  & .app .keep-button[aria-pressed=true] { color:var(--accent) }
+  & .app .toggle:not(.on) { background:color-mix(in srgb,var(--muted) 55%,var(--line)) }
+  & .app .toggle i { background:var(--brand-ink) }
+  & .app .modal-backdrop { background:#221b1547 }
+  & .app .settings-layout aside>button.active { font-weight:600; background:var(--card); box-shadow:var(--paper-shadow) }
+}
+:root[data-theme=dark] {
+  --brand-ink:#281a14;
+  --paper-shadow:0 2px 5px #0002;
+  --selected-shadow:0 0 0 1px var(--accent),0 4px 10px #0002;
+  & .app .modal-backdrop { background:#07050488 }
+  & .app .status-dot:not(.pause-dot) { background:#85c9a3 }
+  & .app .toggle:not(.on) i { background:var(--text) }
+}
 .theme-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:12px }
 .theme-choice>span { padding:9px 3px; white-space:nowrap }
 .theme-preview:is(.courier,.orbit) { align-items:center; justify-content:center; padding:0 }
@@ -43,7 +103,7 @@
 @media(max-width:730px) { .app:not(.docked) .art-stage { display:none } }
 .art-caption { min-width:0; text-align:center; position:relative }
 .art-message { overflow:hidden; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical;
-  -webkit-line-clamp:2; line-height:1.35; font-size:clamp(13px,8cqh,22px) }
+  -webkit-line-clamp:2; line-height:1.45; font-size:clamp(13px,8cqh,22px) }
 .art-message img { display:block; max-height:34cqh; max-width:100%; object-fit:contain; margin:auto }
 .art-paste { margin-top:5px; padding:4px 17px; font-size:13px }
 :is([data-theme=courier],[data-theme=orbit]) .clip-card .source-icon {
@@ -54,6 +114,7 @@
 .clip-card.link-card .source-icon,.orbit-node.art-link::before { --tile:var(--chain) }
 .clip-card.image-card .source-icon,.orbit-node.art-image::before { --tile:var(--photo) }
 [data-theme=courier] .app { border:2px solid black; border-radius:3px }
+[data-theme=courier] .app .boards { background:var(--hover); box-shadow:inset 0 0 0 1px var(--line) }
 [data-theme=courier] .history-body {
   background:radial-gradient(#ffffff27 .7px,transparent 1px) 0 0/5px 5px,#111;
   padding-top:4px; --line:#676168

@@ -3,10 +3,10 @@
 export const tokens = Object.freeze({
   press: 76,
   fast: 108,
-  enter: 168,
+  enter: 188,
   exit: 122,
   page: 182,
-  ease: "cubic-bezier(.18,.8,.22,1)",
+  ease: "cubic-bezier(.22,1,.36,1)",
   leave: "cubic-bezier(.35,0,.85,.5)",
   mass: 1,
   stiffness: 980,
@@ -89,7 +89,9 @@ export function reveal(edge = false) {
   shift(el, edge ? tokens.edge : right ? 10 : tokens.lift, !right, true);
 }
 export function confirmCopy(el) {
-  run(el, [{ scale: "1" }, { scale: String(tokens.scale) }, { scale: "1" }], tokens.enter);
+  // Keep the card's scroll compensation intact while confirming a copy.
+  const mark = el?.querySelector(".selection-check, .row-check, .source-icon");
+  run(mark, [{ scale: "1" }, { scale: "1.22", offset: .38 }, { scale: "1" }], 245);
 }
 // Restoring a page only needs stable IDs and the fraction of a clipped column.
 // Keep nearby alternatives when the leading record is deleted or pinned.
@@ -180,19 +182,27 @@ export function wheel(el, e, vertical) {
 }
 export function usePresence(R, value) {
   const [last, set] = R.useState(value);
+  const ref = R.useRef(null);
   R.useLayoutEffect(() => {
     if (value != null) {
       set(value);
       return;
     }
-    if (reduced()) {
+    if (last == null) return;
+    // Read the live CSS transitions after React applies .exiting. Their
+    // finished promises also settle on cancellation or a preference change.
+    const transitions = ref.current?.getAnimations().filter(a => a.transitionProperty === "opacity");
+    if (!transitions?.length) {
       set(null);
       return;
     }
-    const timer = setTimeout(() => set(null), tokens.exit + 16);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return { value: value ?? last, exiting: value == null };
+    let current = true;
+    Promise.allSettled(transitions.map(a => a.finished)).then(() => {
+      if (current) set(null);
+    });
+    return () => { current = false };
+  }, [value, last]);
+  return { ref, value: value ?? last, exiting: value == null };
 }
 if (typeof document !== "undefined") {
   const style = document.documentElement.style;

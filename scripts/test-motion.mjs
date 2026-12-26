@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const js = readFileSync(new URL("../out/renderer/motion.js", import.meta.url));
-const { tokens, trajectory, sample, shift, reset } = await import(
+const { tokens, trajectory, sample, shift, reset, usePresence } = await import(
   "data:text/javascript;base64," + js.toString("base64")
 );
 for (const x of [7, -7, 22, 56, -56]) {
@@ -67,3 +67,33 @@ assert.equal(readingPosition(mark,records,250,4),5.5*250);
 const stable={dataset:{index:"21",clipId:"r20"},animate(){throw Error("stationary item moved")}};
 layout({querySelectorAll:()=>[stable]},records,[...ids(1),...records],false,288,true,288);
 console.log("PASS",count,"reading-position checks plus top, empty, view changes and animation compensation");
+
+// A pending dismissal must never remove a reopened overlay. Drive transition
+// completion explicitly so this test also covers long and cancelled exits.
+let stored = "settings", cleanup;
+const layer = { current: null };
+const hooks = {
+  useState: () => [stored, value => { stored = value }],
+  useRef: () => layer,
+  useLayoutEffect: effect => { cleanup?.(); cleanup = effect() },
+};
+const exit = () => {
+  const transition = Promise.withResolvers();
+  layer.current = { getAnimations: () => [{ transitionProperty:"opacity", finished:transition.promise }] };
+  usePresence(hooks, null);
+  return transition;
+};
+const closing = exit();
+assert.equal(stored, "settings");
+usePresence(hooks, "preview");
+closing.resolve();
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(stored, "preview");
+exit().reject(new Error("cancelled"));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(stored, null);
+usePresence(hooks, "settings");
+layer.current = null;
+usePresence(hooks, null);
+assert.equal(stored, null);
+console.log("PASS overlay interruption, cancelled transition and absent layer");

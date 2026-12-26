@@ -43,13 +43,22 @@
   .clip-card.dragging {
     transform: scale(0.975) rotate(-0.6deg);
   }
-  .clip-card .card-shortcut {
-    transition: transform var(--m-enter) var(--ease);
+  .card-shortcut { transition:color var(--m-fast), background-color var(--m-fast) }
+  .boards::before { transition:translate 215ms var(--ease), background-color var(--m-page) }
+  .app .keep-button svg { transition:scale var(--m-enter) var(--ease), rotate var(--m-enter) var(--ease) }
+  .app .keep-button:hover svg { scale:1.13; rotate:-9deg }
+  .app .keep-button:active svg { scale:.85; rotate:0deg; transition-duration:var(--m-press) }
+  [data-just-saved] .keep-button[aria-pressed=true] svg { animation:save-star 290ms var(--ease) }
+  @keyframes save-star {
+    from { transform:scale(.8) rotate(-15deg) }
+    42% { transform:scale(1.2) rotate(6deg) }
+    to { transform:none }
   }
-  .selected .card-shortcut {
-    margin-right: 0;
-    transform: translateX(-17px);
-  }
+  .app .semantic-toggle svg, .app .tree-arrow svg { transition:transform var(--m-enter) var(--ease) }
+  .app .search-box > svg { transition:color var(--m-fast), scale var(--m-enter) var(--ease) }
+  .app .search-box:focus-within > svg { scale:1.1 }
+  .app .selection-check svg path { stroke-dasharray:32; animation:draw-check 210ms var(--ease) }
+  @keyframes draw-check { from { stroke-dashoffset:32 } to { stroke-dashoffset:0 } }
   .app .image-card img {
     transition: transform var(--m-page) var(--ease);
   }
@@ -115,8 +124,9 @@
   .app .toggle i {
     transition: transform var(--m-enter) var(--ease);
   }
-  .app .storage-bar i {
-    transition: width var(--m-page) var(--ease);
+  .app .storage-bar i { transition:clip-path var(--m-page) var(--ease) }
+  @starting-style {
+    .app .storage-bar i { clip-path:inset(0 100% 0 0 round 3px) !important }
   }
   .app .loading-dot {
     animation: pulse 850ms ease-in-out infinite alternate;
@@ -153,13 +163,19 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .app button:active:not(:disabled),
-  .app .clip-card:active,
+  .app .clip-card:is(:active,:hover,.dragging),
+  .app .brand:hover svg,
+  .app .link-card:hover .link-cover svg,
   .app .image-card:hover img,
   .app .icon-button:hover svg {
-    transform: none;
+    transform:none; scale:none;
   }
-  .exiting {
-    visibility: hidden;
+  .modal-backdrop,.popover,.status-message,.quick-view,.settings-content,.empty-state,.peek {
+    transition:opacity 140ms ease-out;
+  }
+  .exiting { opacity:0; pointer-events:none }
+  @starting-style {
+    .modal-backdrop,.popover,.status-message,.quick-view,.settings-content,.empty-state,.peek { opacity:0 }
   }
 }
 @media (forced-colors: active) {
@@ -182,20 +198,6 @@
     translate: 10px 0;
     opacity: 0.76;
     transition-duration: var(--m-press);
-  }
-  .board-tab.active:after {
-    content: "";
-    position: absolute;
-    inset: auto 23% 0;
-    height: 2px;
-    background: var(--accent);
-    border-radius: 2px;
-    transition: scale var(--m-enter) var(--m-ease);
-  }
-  @starting-style {
-    .board-tab.active:after {
-      scale: 0 1;
-    }
   }
   .quick-list button.current {
     box-shadow: inset 2px 0 var(--accent);

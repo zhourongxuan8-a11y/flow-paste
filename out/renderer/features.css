@@ -193,23 +193,33 @@
 .row-meta .card-age { flex:none; font-size:11px }
 .view-list .source-name { max-width:24% }
 .row-action { flex:none; border-radius:4px; font-size:11px; line-height:17px; padding-inline:5px; color:var(--accent-ink); background:var(--accent-soft) }
-.row-check,.row-num { flex:none; width:30px; text-align:right; font-size:10px }
+.row-num { flex:none; width:32px; display:grid; justify-items:center; font-size:11px; line-height:14px; white-space:nowrap }
+.selected .row-num { color:var(--accent-ink); font-weight:600 }
 .row-check { color:var(--accent-ink) }
-.app.view-compact .row-num:empty { width:0 }
+.app:is(.view-compact,.view-list) .row-num:empty { display:none }
 @media(forced-colors:active){.browse-options button[aria-pressed=true]{outline:2px solid Highlight}}
 
 
-/* Text switches collections. The chevron has a separate hit area. */
-.app .boards { gap:7px; scrollbar-width:none }
-.app.docked .boards { display:grid; grid-template-columns:1fr 1fr; gap:3px }
-.nav-item { position:relative; display:flex; align-items:center; justify-content:center; color:var(--body); flex:none; height:39px }
+/* One shared selection surface. Both tabs keep equal hit areas. */
+.app .boards {
+  position:relative; display:grid; grid-template-columns:repeat(2,minmax(60px,1fr));
+  isolation:isolate; gap:0; padding:3px; height:36px; border-radius:11px;
+  background:color-mix(in srgb,var(--line) 60%,transparent); scrollbar-width:none
+}
+.app:not(.docked) .boards { max-width:164px; margin-right:auto }
+.boards::before {
+  content:""; position:absolute; inset:3px auto 3px 3px; width:max(60px,50% - 3px);
+  border-radius:8px; background:var(--card); box-shadow:0 1px 4px #21170f1a,0 1px 1px #21170f0a
+}
+.boards:has(.nav-item:last-child.current)::before { translate:100% 0 }
+.nav-item { position:relative; display:flex; align-items:center; justify-content:center; color:var(--body); min-width:0 }
 .nav-item.current { color:var(--accent-ink) }
-.nav-item.current::after { content:""; position:absolute; bottom:0; width:32px; height:2px; background:var(--accent); border-radius:2px; pointer-events:none }
+.nav-item .board-tab { width:100% }
 .nav-item .board-tab,.nav-item .group-toggle { height:30px; padding:0 5px; gap:6px; font-size:13px; color:inherit; background:none; border-radius:6px; display:flex; align-items:center; justify-content:center }
 .nav-item .board-tab.active { background:none; font-weight:600 }
-.nav-item .board-tab.active::after { display:none }
 .nav-item .group-toggle { color:var(--muted); width:24px; padding:0 }
-.nav-item button:hover,.nav-item .board-tab.active:hover { background:var(--hover); color:var(--text) }
+.nav-item button:not(.active):hover { background:var(--hover); color:var(--text) }
+.nav-item .board-tab.active:hover { background:none }
 .nav-item .group-toggle[aria-expanded=true] { background:var(--accent-soft); color:var(--accent-ink) }
 .group-toggle[aria-expanded=true] svg { transform:rotate(180deg) }
 .boards button:focus-visible,.group-panel button:focus-visible { outline-offset:-2px; outline-width:1px }
@@ -339,7 +349,7 @@
 .status-message .undo-action { padding:2px 5px; text-underline-offset:3px }
 .cards-scroll[aria-busy=true] { cursor:progress }
 .cards-scroll[aria-busy=true] .clip-card { pointer-events:none }
-.app .keep-button { flex:none; color:var(--muted); font:19px/24px "Segoe UI Symbol",sans-serif; padding:0; width:24px; height:24px; border-radius:6px }
+.app .keep-button { flex:none; display:grid; place-items:center; color:var(--muted); padding:0; width:24px; height:24px; border-radius:6px }
 .app .keep-button[aria-pressed=true] { color:var(--accent-ink) }
 .app .keep-button:hover,.tag-filter:hover,.selected-tags button:hover { background:var(--hover); color:var(--text) }
 .app .usage-filter,.tag-filter,.selected-tags button { border:0; border-radius:7px; background:var(--accent-soft); color:var(--accent-ink); font-weight:500; line-height:18px; font-family:inherit; font-size:12px; padding:4px 7px; cursor:pointer; white-space:nowrap }
@@ -384,3 +394,71 @@
 .search-hit { color:inherit; background:color-mix(in srgb,var(--accent) 27%,transparent); border-radius:3px; font-weight:600 }
 .quick-list button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
 .merge-reason { font-size:11px; color:var(--muted); white-space:nowrap }
+
+/* The scroll track is measured by the renderer. Keep all decoration inside it. */
+.app .section-label { font-weight:600; letter-spacing:0 }
+.collection-head .result-count { font-size:12px; font-variant-numeric:tabular-nums }
+.app .search-box:focus-within { color:var(--accent-ink) }
+.app .source-icon { flex:none }
+.app .card-top { padding-inline:14px; gap:6px }
+.app:not(.compact) .card-top { height:38px; min-height:38px; padding-top:3px }
+.app:not(.compact) .card-top .source-name { font-size:12px }
+.app .text-card .card-content { padding-inline:14px }
+@media(max-height:280px) {
+  .app.compact .text-card .card-content { padding-block:2px }
+  .app.compact .card-content h3 { margin-bottom:1px; line-height:19px }
+  .app.compact .card-content h3 img { max-height:19px }
+  .app.compact .card-content p { line-height:17px }
+}
+.app .image-card .card-content { padding:0 }
+.app .image-card .card-content > img { object-fit:contain; background:color-mix(in srgb,var(--panel) 65%,var(--card)) }
+.app .card-bottom { gap:6px }
+.app .card-bottom .card-shortcut:not(:has(svg)) {
+  font-weight:500; padding:0 5px; line-height:17px; border-radius:5px;
+  background:var(--panel); color:var(--body)
+}
+.app .selected .card-bottom .card-shortcut:not(:has(svg)) {
+  color:var(--accent-ink); background:var(--accent-soft)
+}
+.app .selected .card-bottom { padding-right:15px }
+.app .selected .card-shortcut { margin-right:0 }
+.app .selection-check { right:10px; bottom:7px }
+.app.compact .selection-check { bottom:5px }
+.app .image-meta { background:#211d19b8 }
+.app .keyboard-hints kbd { padding:1px 5px; line-height:14px; font-weight:500 }
+.app .keyboard-hints { color:var(--body) }
+.app .keyboard-hints > span:first-child kbd { color:var(--accent-ink) }
+.app .quick-list button.current { background:var(--accent-soft); color:var(--accent-ink) }
+.quick-list .current small { color:var(--body) }
+.app .quick-list button { min-width:0 }
+.app .quick-list .quick-result { font-weight:500 }
+.quick-list .quick-context { font-weight:400 }
+.app .quick-list small { font-size:12px }
+.app .quick-view footer { flex-wrap:wrap; gap:6px 15px; line-height:1.55; white-space:normal }
+.app .quick-view header .text-button { padding:3px 6px; background:var(--card); color:var(--body); border-radius:5px }
+.app .quick-view header .text-button:hover { background:var(--hover) }
+.app .quick-list button::after { content:"↵"; font-size:14px; line-height:1; font-weight:600; visibility:hidden }
+.app .quick-list button.current::after { visibility:visible }
+.app:not(.docked) .settings-layout aside { overflow-y:auto; scrollbar-width:thin }
+.app .settings-logo h2 { font-size:20px; letter-spacing:-.6px; white-space:nowrap }
+@media(max-width:780px) {
+  .app .settings-logo { margin-inline:0; gap:5px }
+  .app .settings-logo h2 { font-size:16px }
+  .app .settings-logo .brand-mark { width:28px; height:28px }
+}
+@media(max-height:385px) {
+  .app:not(.docked) .settings-layout aside { padding-block:12px }
+  .app .settings-logo { margin-bottom:10px }
+  .app:not(.docked) .settings-layout aside>button { padding-block:7px }
+}
+.app .status-message:not(.error-message) { pointer-events:none }
+.app .status-message:not(.exiting) button { pointer-events:auto }
+.modal,.settings-content,.tool-dialog { overscroll-behavior:contain }
+@media(max-width:850px) {
+  .app:not(.docked) .boards { max-width:138px }
+  .app .keyboard-hints { gap:8px }
+}
+@media(max-width:360px) {
+  .app.docked .toolbar { padding-inline:6px; column-gap:1px }
+  .app.docked .search-box { margin-inline:0; min-width:70px }
+}
