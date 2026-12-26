@@ -78,14 +78,16 @@ jobs:
           $exe = (Resolve-Path 'work/staged/Flow Paste.exe').Path
           $test = Start-Process -FilePath $exe -ArgumentList '--self-test','--workspace-only','--enable-logging=stderr' -PassThru -RedirectStandardOutput "$env:PASTE_TEST_OUTPUT/stdout.txt" -RedirectStandardError "$env:PASTE_TEST_OUTPUT/stderr.txt" -WindowStyle Hidden
           if (-not $test.WaitForExit(240000)) { Stop-Process -Id $test.Id -Force; throw 'Desktop test timeout' }
-          Get-Content "$env:PASTE_TEST_OUTPUT/stderr.txt","$env:PASTE_TEST_OUTPUT/test-failure.txt","$env:PASTE_TEST_OUTPUT/passed.txt" -ErrorAction SilentlyContinue
+          Get-Content "$env:PASTE_TEST_OUTPUT/stderr.txt","$env:PASTE_TEST_OUTPUT/passed.txt","work/work/test-failure.txt","work/work/startup-failure.txt" -ErrorAction SilentlyContinue
           if ($test.ExitCode -ne 0 -or -not (Test-Path "$env:PASTE_TEST_OUTPUT/passed.txt")) { throw 'Desktop test failed' }
       - name: Save native test diagnostics
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: window-desktop-test
-          path: work/window-desktop-test
+          path: |
+            work/window-desktop-test
+            work/work/*.txt
           if-no-files-found: ignore
       - name: Build Windows x64 installer
         shell: pwsh
