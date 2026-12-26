@@ -26,6 +26,41 @@ const rich=item("Olá, tudo bem?"),url=item("https://example.org","link"),pic=it
 const old=path.join(dir,"old.pastebackup"),next=path.join(dir,"new.pastebackup");
 let phrase;
 async function test(){
+  const {clickSelection,highlighted}=await import("../out/renderer/tools.js");
+  const cards=["a","b","c","d"].map(id=>({id}));
+  const multi=clickSelection(cards,["a","b","c"],2,1,true,false);
+  assert.deepEqual(multi.ids,["a","c"]);
+  assert.equal(cards[multi.index].id,"c");
+  const single=clickSelection(cards,multi.ids,multi.index,2,true,false);
+  assert.equal(cards[single.index].id,"a");
+  const range=clickSelection(cards,["b"],1,3,false,true);
+  assert.deepEqual(clickSelection(cards,range.ids,3,2,false,true,range.anchor).ids,["b","c"]);
+  assert.equal(highlighted((_,props,child)=>child,"Hello [A+B]","[a+b]")[1],"[A+B]");
+  await open("search-context",async call=>{
+    const a=item("同一开头\n"+"重复".repeat(3500)+" PROJECT-123 交付时间周四");
+    const b=item("同一开头\n项目稍后回复"),image=item("","image");
+    a.title=b.title="同一开头";
+    image.title="图片";
+    a.copiedAt-=5000;
+    image.copiedAt-=8000;
+    await call("seed",[a,b,image]);
+    await call("star",a.id);
+    await call("note",b.id,"下周补报价");
+    await call("ocrSave",image.id,"发货单 ABC-456");
+    await call("librarySave",{kind:"profile",title:"样例地址",fields:[{name:"门牌",value:"私密样例"}],tags:[]});
+    const quick=async search=>(await call("query",{quick:true,search})).items;
+    assert.equal((await quick(""))[0].id,b.id);
+    assert.equal((await call("query",{summary:true})).items[0].id,a.id);
+    const hit=(await quick("project-123"))[0];
+    assert.match(hit.matchText,/PROJECT-123 交付时间/);
+    assert(hit.matchText.length<140 && !("text" in hit));
+    assert.equal((await call("get",a.id)).text,a.text);
+    assert.match((await quick("补报价"))[0].matchText,/备注 · 下周补报价/);
+    assert.match((await quick("ABC-456"))[0].matchText,/图片文字 · 发货单/);
+    assert.equal((await quick("私密样例"))[0].matchText,undefined);
+    assert.equal((await quick("不存在的词")).length,0);
+    assert.equal((await quick("同一开头"))[0].id,a.id);
+  });
   await open("order",async call=>{
     const past=item("上个月的邀约"),fresh=item("本周的邮件");
     past.copiedAt-=15*86400000;

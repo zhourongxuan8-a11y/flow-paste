@@ -37,3 +37,33 @@ reset();
 assert.ok(second.cancelled);
 assert.ok(tokens.exit < tokens.enter);
 console.log("PASS spring settling, interruption, velocity continuity and cancellation");
+const {bookmark,readingPosition,layout}=await import("data:text/javascript;base64,"+js.toString("base64"));
+const records=Array.from({length:420},(_,i)=>({id:"r"+i}));
+const ids=(n)=>Array.from({length:n},(_,i)=>({id:"new"+i}));
+let count=0;
+for(const [step,rows] of [[288,1],[182,1],[80,1],[42,1],[275,3],[260,6]]){
+  for(const column of [0,1,5,30,54]){
+    const first=column*rows;
+    const at=step*column+step*.375;
+    const mark=bookmark(records,at,step,rows,first+1);
+    const check=(items,index,reason)=>{
+      assert(Math.abs(readingPosition(mark,items,step,rows)-(Math.floor(index/rows)+.375)*step)<.001,reason);
+      count++;
+    };
+    check(records.map(r=>({...r,title:"changed"})),first,"editing");
+    check([...ids(41),...records],first+41,"batch insert");
+    check(records.filter((_,i)=>i!==first),first,"delete anchor");
+    check(records.filter((_,i)=>i<first||i>=first+12),first,"delete several visible items");
+    check([records[first],...records.filter((_,i)=>i!==first)],first,"pin first visible without moving its neighbors");
+    if(first>=20)check(records.slice(20),first-20,"remove 20 earlier records");
+    assert.equal(readingPosition(mark,[],step,rows),0);
+    assert.equal(readingPosition(bookmark(records,0,step,rows,0),[...ids(5),...records],step,rows),0);
+    assert.equal(mark.selected,records[first+1].id);
+  }
+}
+const mark=bookmark(records,22.5*288,288,1,22);
+assert.equal(readingPosition(mark,records,42,1),22.5*42);
+assert.equal(readingPosition(mark,records,250,4),5.5*250);
+const stable={dataset:{index:"21",clipId:"r20"},animate(){throw Error("stationary item moved")}};
+layout({querySelectorAll:()=>[stable]},records,[...ids(1),...records],false,288,true,288);
+console.log("PASS",count,"reading-position checks plus top, empty, view changes and animation compensation");

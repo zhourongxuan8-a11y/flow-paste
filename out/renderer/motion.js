@@ -91,7 +91,34 @@ export function reveal(edge = false) {
 export function confirmCopy(el) {
   run(el, [{ scale: "1" }, { scale: String(tokens.scale) }, { scale: "1" }], tokens.enter);
 }
-export function layout(list, previous, next, vertical, step, refresh) {
+// Restoring a page only needs stable IDs and the fraction of a clipped column.
+// Keep nearby alternatives when the leading record is deleted or pinned.
+export function bookmark(items, pixels, step, rows, active) {
+  if (!items.length) return null;
+  const units = Math.max(0, pixels) / step;
+  const first = Math.min(Math.floor(units) * rows, items.length - 1);
+  const neighbors = [];
+  for (let i = first; i < Math.min(items.length, first + 16); i++) neighbors.push(items[i].id);
+  return {first, neighbors, fraction: units % 1, top: pixels <= 0,
+    selected: items[active]?.id, loaded: items.length};
+}
+
+export function readingPosition(mark, items, step, rows) {
+  if (!mark || !items.length || mark.top) return 0;
+  const positions = new Map(items.map((item,i)=>[item.id,i]));
+  const surviving = mark.neighbors.filter(id=>positions.has(id)).map(id=>positions.get(id));
+  // A newly pinned item is an outlier. Prefer the surrounding reading order,
+  // even when an entire page was inserted or removed before the viewport.
+  let first = Math.min(mark.first, items.length - 1);
+  if (surviving.length) {
+    const shifts = surviving.map((index,i)=>index-i).sort((a,b)=>a-b);
+    const median = shifts[Math.floor(shifts.length/2)];
+    first = Math.max(0, surviving.filter((index,i)=>index-i===median).length>surviving.length/2 ? median : surviving[0]);
+  }
+  return (Math.floor(first / rows) + mark.fraction) * step;
+}
+
+export function layout(list, previous, next, vertical, step, refresh, scrollDelta = 0) {
   if (!list || reduced() || document.hidden) return;
   if (!refresh) {
     shift(list.firstElementChild, 4, true, true);
@@ -101,10 +128,13 @@ export function layout(list, previous, next, vertical, step, refresh) {
   for (const el of nodes) {
     const i = Number(el.dataset.index),
       id = el.dataset.clipId;
-    if (previous[i]?.id === id) continue;
+    if (previous[i]?.id === id && !scrollDelta) continue;
     const j = previous.findIndex((c) => c.id === id);
     if (j < 0) shift(el, -tokens.lift, vertical, true);
-    else shift(el, (j - i) * step, vertical);
+    else {
+      const delta = (j - i) * step + scrollDelta;
+      if (Math.abs(delta) > 0.5) shift(el, delta, vertical);
+    }
   }
 }
 // Only animate coarse wheel notches. Precision devices already supply momentum.

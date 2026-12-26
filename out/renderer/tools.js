@@ -1,9 +1,31 @@
 // No second React runtime. Use the instance already bundled with the panel.
 import {semanticTools} from "./semantic.js";
-import {groups,initialTags,readTags} from "./groups.js";
+import {groups,initialTags,readTags,tagMatches,completeTag} from "./groups.js";
+export function highlighted(h,text,query){
+  const term=query?.trim().replace(/\s+/g," ").replaceAll("／","/");
+  if(!text || !term || /^[#＃]/.test(term))return text;
+  const start=text.toLowerCase().indexOf(term.toLowerCase());
+  if(start<0)return text;
+  const end=start+term.length;
+  const before=start>18?"…"+text.slice(start-12,start):text.slice(0,start);
+  return [before,h("mark",{className:"search-hit",key:"match"},text.slice(start,end)),text.slice(end)];
+}
+export function clickSelection(items,selected,current,index,ctrl,shift,anchorId){
+  const id=items[index].id;
+  if(shift){
+    const found=items.findIndex(c=>c.id===anchorId);
+    const anchor=found<0 ? current : found;
+    return {index,ids:items.slice(Math.min(anchor,index),Math.max(anchor,index)+1).map(c=>c.id),anchor:items[anchor]?.id};
+  }
+  if(!ctrl)return {index,ids:[id],anchor:id};
+  const ids=selected.includes(id)?selected.filter(v=>v!==id):[...selected,id];
+  if(!ids.length)return {index,ids:[id],anchor:id};
+  const active=ids.at(-1);
+  return {index:items.findIndex(c=>c.id===active),ids,anchor:active};
+}
 export function createTools(React, api) {
   const { createElement: h, useState: state, useEffect: effect, useRef: ref } = React;
-  const {Tags} = groups(React,api);
+  const {Tags,SearchTags} = groups(React,api);
   const button = (text, onClick, cls = "secondary-button", props = {}) =>
     h("button", { type: "button", className: cls, onClick, ...props }, text);
   const field = (label, value, change, props = {}) =>
@@ -250,7 +272,7 @@ export function createTools(React, api) {
     );
   }
   const {useSemantic,Settings,label}=semanticTools(React,api);
-  function Quick({ choose,enabled }) {
+  function Quick({ choose,enabled,tagOptions=[] }) {
     const [q, set] = state(""),
       [items, update] = state([]),
       [active, select] = state(0),
@@ -260,14 +282,14 @@ export function createTools(React, api) {
       sequence = ref(0),
       [pending, busy] = state(true);
     const smart=useSemantic(true,enabled,q,{quick:true},set,()=>input.current.focus());
-    const lastKey=ref(""), queued=ref(null), [revision,refresh]=state(0);
+    const lastKey=ref(""), queued=ref(null), manualId=ref(null), [revision,refresh]=state(0);
     effect(()=>api.onChange(event=>{
-      if(event.kind==="hide"){queued.current=null;sequence.current++}
+      if(event.kind==="hide"){queued.current=null;manualId.current=null;sequence.current++}
       if(!document.hidden && ["data","memo"].includes(event.kind))refresh(v=>v+1);
     }),[]);
     effect(() => {
-      const key=JSON.stringify([smart.search,smart.language]);
-      const append=lastKey.current===key && !!smart.ids;
+      const key=JSON.stringify([q,smart.language,smart.typedTags]);
+      if(lastKey.current!==key)manualId.current=null;
       lastKey.current=key;
       const id = ++sequence.current;
       busy(true);
@@ -277,8 +299,9 @@ export function createTools(React, api) {
         .then((r) => {
           if (sequence.current === id) {
             update(r.items);
-            if(!append){select(0);list.current.scrollTop=0}
-            else select(i=>Math.min(i,Math.max(0,r.items.length-1)));
+            const next=r.items.findIndex(item=>item.id===manualId.current);
+            if(next<0){manualId.current=null;list.current.scrollTop=0}
+            select(Math.max(0,next));
             busy(false);
           }
         })
@@ -294,12 +317,16 @@ export function createTools(React, api) {
         sequence.current++;
       };
     }, [q,smart.language,smart.typedTags,smart.ids,revision]);
-    const go = async (i, plain = false) => {
+    function complete(value){queued.current=null;sequence.current++;busy(true);set(value);input.current?.focus()}
+    React.useLayoutEffect(()=>{
+      if(!pending && manualId.current)list.current.children[active]?.scrollIntoView({block:"nearest"});
+    },[pending,items,active]);
+    const go = async (i, plain = false,copyOnly=false) => {
       if (pending || !items[i]) return;
       try {
         const ticket=sequence.current;
         const c = await api.get(items[i].id);
-        if (c && ticket===sequence.current) choose(c, plain);
+        if (c && ticket===sequence.current && !document.hidden) choose(c, plain,copyOnly);
       } catch (e) {
         warn(e.message);
       }
@@ -308,7 +335,7 @@ export function createTools(React, api) {
       if(pending || !queued.current)return;
       const request=queued.current;
       queued.current=null;
-      if(request.value===q && document.hasFocus() && document.activeElement===input.current)go(0,request.plain);
+      if(request.value===q && document.hasFocus() && document.activeElement===input.current)go(active,request.plain,request.copyOnly);
     },[pending,items]);
     return h(
       "div",
@@ -319,14 +346,18 @@ export function createTools(React, api) {
           queued.current=null;
           if (e.key === "Escape") {api.hide();return}
           if(e.target.closest("button"))return;
-          if (e.key === "Enter"){
+          const copyOnly=e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase()==="c" &&
+            e.target===input.current && input.current.selectionStart===input.current.selectionEnd;
+          if (e.key === "Enter" || copyOnly){
             e.preventDefault();
-            if(pending || input.current.value!==q)queued.current={value:input.current.value,plain:e.shiftKey};
-            else go(active,e.shiftKey);
+            if(pending || input.current.value!==q)queued.current={value:input.current.value,plain:e.shiftKey,copyOnly};
+            else go(active,e.shiftKey,copyOnly);
           }
           if (["ArrowDown", "ArrowUp"].includes(e.key)) {
             e.preventDefault();
+            if(pending)return;
             const i = Math.max(0, Math.min(items.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+            manualId.current=items[i]?.id;
             select(i);
             list.current.children[i]?.scrollIntoView({ block: "nearest" });
           }
@@ -342,6 +373,11 @@ export function createTools(React, api) {
           placeholder: enabled?"搜索关键词或描述常用内容":"搜索历史、常用和标签",
           value: q,
           maxLength: 1000,
+          onKeyDown:e=>{
+            if(e.nativeEvent.isComposing || e.key!=="Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey)return;
+            const first=tagMatches(q,tagOptions)[0];
+            if(first){e.preventDefault();e.stopPropagation();complete(completeTag(q,first))}
+          },
           onChange: (e) => {
             queued.current=null;
             sequence.current++;
@@ -352,20 +388,24 @@ export function createTools(React, api) {
         smart.select,
         button("Esc", () => api.hide(), "text-button"),
       ),
+      h(SearchTags,{raw:q,options:tagOptions,choose:complete}),
       h(
         "div",
         { className: "quick-list", ref: list, "aria-busy": pending },
         items.map((c, i) =>
           button(
-            h(React.Fragment, null, h("span", null, c.title), h("small", null, label(c))),
+            h(React.Fragment, null, h("span",{className:"quick-result"},
+              h("span",null,highlighted(h,c.title,smart.search)),
+              c.matchText && h("span",{className:"quick-context"},highlighted(h,c.matchText,smart.search))),
+              h("small", null, label(c))),
             () => go(i),
             active === i ? "current" : "",
             { key: c.id },
           ),
         ),
-        !pending && !items.length && hint(issue || smart.info || "没有匹配的内容"),
+        !pending && !items.length && hint(issue || smart.info || (smart.language?"该语言下没有结果，试试「全部语言」":q?"没有匹配的内容，换个关键词试试":"暂无复制记录")),
       ),
-      h("footer", null, smart.info || "↑ ↓ 选择　　 Enter 粘贴　　 Shift + Enter 纯文本"),
+      h("footer", null, smart.info || "↑ ↓ 选择　 Enter 粘贴　 Ctrl+C 复制　 Shift+Enter 纯文本"),
     );
   }
   return { Editor, Use, Merge, Quick, variables, useSemantic, Settings, label };

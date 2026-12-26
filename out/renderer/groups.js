@@ -4,6 +4,18 @@ const path = s => s.trim().split(/[/／]/).map(x=>x.trim()).join("/");
 const complete = s => s.split("/").filter(Boolean).join("/");
 const tagName = s => path(s.replace(/^\s*[#＃]/,""));
 const split = s => s.split(/[,，\n]|\s+(?=[#＃])/).map(tagName).map(complete).filter(Boolean);
+export function tagMatches(raw,options=[]){
+  const match=raw.match(/(?:^|\s)[#＃]([^\s#＃]*)$/u);
+  if(!match)return [];
+  const term=path(match[1]).toLowerCase();
+  const earlier=new Set([...raw.slice(0,match.index).matchAll(/[#＃]([^\s#＃]+)/gu)].map(m=>path(m[1]).toLowerCase()));
+  return [...new Set(options)].filter(t=>typeof t==="string" && !/\s/.test(t) && !earlier.has(t.toLowerCase()) && t.toLowerCase()!==term)
+    .filter(t=>t.toLowerCase().includes(term))
+    .sort((a,b)=>Number(!a.toLowerCase().startsWith(term))-Number(!b.toLowerCase().startsWith(term))).slice(0,5);
+}
+export function completeTag(raw,tag){
+  return raw.replace(/(^|\s)[#＃][^\s#＃]*$/u,(_,space)=>space+"#"+tag+" ");
+}
 export const initialTags = values => ({values:values || [],input:""});
 export const readTags = ({values,input}) => [...new Set([...values,...split(input)])];
 
@@ -22,6 +34,20 @@ export function groups(React, api) {
     return h("svg",{width:size,height:size,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",
       strokeWidth:name==="down"?2:1.75,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true},
       h("path",{d:icons[name]}));
+  }
+  function PathPreview({value}){
+    const parts=path(value.replace(/^\s*[#＃]/,"")).split("/").filter(Boolean);
+    if(parts.length<2)return null;
+    return h("div",{className:"tag-path-preview","aria-label":"标签层级预览"},
+      parts.map((part,i)=>h("div",{className:"tag-path-level",key:i,style:{paddingInlineStart:Math.min(i,7)*13}},
+        h("span",{"aria-hidden":true},i?"↳":"#"),h("span",null,part))));
+  }
+  function SearchTags({raw,options,choose}){
+    const matches=tagMatches(raw,options);
+    if(!matches.length)return null;
+    return h("div",{className:"tag-completions","aria-label":"标签搜索联想"},
+      h("small",null,"标签 · Tab 补全"),matches.map(t=>btn("#"+t,()=>choose(completeTag(raw,t)),"tag-completion",
+        {key:t,title:"#"+t,onMouseDown:e=>e.preventDefault()})));
   }
   function Tags({value,change,options=[],autoFocus}) {
     const {values,input}=value, box=ref(), [active,select]=state(-1), [focus,setFocus]=state(false);
@@ -62,6 +88,9 @@ export function groups(React, api) {
           }})),
       focus && choices.length>0 && h("div",{className:"tag-suggest"},choices.map((t,i)=>
         btn("#"+t,()=>add([t]),i===active?"active":"",{key:t,title:t,onMouseDown:e=>e.preventDefault()}))),
+      !options.length && !values.length && !input && h("div",{className:"tag-starters"},h("small",null,"试着分类："),
+        ["工作","常用回复","AI提示词"].map(t=>btn("#"+t,()=>add([t]),"tag-completion",{key:t}))),
+      (input.includes("/") || input.includes("／")) && h(PathPreview,{value:input}),
       h("small",{className:"tool-hint"},"用 / 分级，多个标签可写成 #项目/活动 #待跟进"));
   }
   function Tree({items,scope,selected,onPick,edit,search=""}) {
@@ -146,10 +175,15 @@ export function groups(React, api) {
       h("div",{className:"group-body"},
         !search.trim() && h("div",{className:"group-options"},
           option("全部标签"),items.length>0 && option("无标签",true)),
-        items.length>0 && h(Tree,{items,scope,selected,onPick:b=>{pick(b);setSearch("")},edit,search})),
+        items.length>0 && h(Tree,{items,scope,selected,onPick:b=>{pick(b);setSearch("")},edit,search}),
+        !items.length && h("div",{className:"tag-empty-guide"},
+          h(Icon,{name:"tag",size:24}),h("strong",null,"创建你的第一个标签"),
+          h("small",null,"为常用内容分类，查找时更快。"),
+          h("div",{className:"tag-example-row"},["#工作","#常用回复","#AI提示词"].map(t=>h("span",{key:t},t))),
+          h("small",null,"例如 工作/项目 可建立两级标签。"))),
       h("div",{className:"tag-actions"},
         btn(h(React.Fragment,null,h(Icon,{name:"plus"}),"新建标签"),()=>edit({scope}),"group-new"),
         btn("查看 "+count+" 项",done,"group-done")));
   }
-  return {Tags,Panel,Icon};
+  return {Tags,Panel,Icon,PathPreview,SearchTags};
 }

@@ -181,7 +181,33 @@ const methods = {
       (q.usage==="recent"?"(SELECT lastUsed FROM extras WHERE id=clips.id) DESC,":"(SELECT uses FROM extras WHERE id=clips.id) DESC,"):q.boardId ? "coalesce(l.top,(SELECT star FROM extras WHERE extras.id=clips.id AND NOT EXISTS(SELECT 1 FROM pins WHERE clipId=clips.id AND boardId=?)),0) DESC,"+frequent+"l.rank IS NULL,l.rank," : (db.prepare("SELECT 1 FROM extras WHERE star=1 LIMIT 1").get()?"coalesce((SELECT star FROM extras WHERE extras.id=clips.id),0) DESC,":"")+frequent;
     const chronology=q.library && !q.boardId ? "coalesce((SELECT nullif(addedAt,0) FROM extras WHERE id=clips.id),copiedAt)" : "copiedAt";
     const fields = !q.summary&&!q.quick?"clips.*":q.quick ? "id,title,type,source" : "id,type,title,text,thumb,image,width,height,source,copiedAt,bytes,html!='' html,rtf!='' rtf";
-    const items = db.prepare("SELECT "+fields+rankField+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+(rankField?"semanticRank,":"")+order+chronology+" DESC,id DESC LIMIT ? OFFSET ?").all(...rankArgs,...(q.boardId?[q.boardId]:[]),...args,...(q.boardId?[q.boardId]:[]), Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    // Only the empty quick launcher gives the newest actual copy the first slot.
+    const latest = q.quick && !where && !q.boardId && !q.library
+      ? "clips.id=(SELECT c.id FROM clips c WHERE NOT EXISTS(SELECT 1 FROM details d WHERE d.clipId=c.id AND d.kind IN ('phrase','profile')) ORDER BY c.copiedAt DESC,c.id DESC LIMIT 1) DESC," : "";
+    const items = db.prepare("SELECT "+fields+rankField+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+latest+(rankField?"semanticRank,":"")+order+chronology+" DESC,id DESC LIMIT ? OFFSET ?").all(...rankArgs,...(q.boardId?[q.boardId]:[]),...args,...(q.boardId?[q.boardId]:[]), Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    // Fetch a small window around a literal match only for the visible result page.
+    // Profile field values stay out of quick-search previews.
+    const needle=q.search?.trim().replaceAll("／","/");
+    if((q.quick || q.summary) && needle && !/^[#＃]/.test(needle) && items.length){
+      const preview=db.prepare(`
+        WITH candidates AS (
+          SELECT c.text AS body, e.note, e.ocr FROM clips c
+          LEFT JOIN extras e ON e.id=c.id
+          WHERE c.id=? AND NOT EXISTS(SELECT 1 FROM details d WHERE d.clipId=c.id AND d.kind='profile')
+        ), hits AS (
+          SELECT '正文' AS field,body AS value FROM candidates
+          UNION ALL SELECT '备注',note FROM candidates
+          UNION ALL SELECT '图片文字',ocr FROM candidates
+        ), found AS (SELECT field,value,instr(lower(value),lower(?)) AS pos FROM hits)
+        SELECT field,pos,substr(value,max(1,pos-12),112) AS excerpt FROM found WHERE pos>0 LIMIT 1`);
+      for(const item of items){
+        if(item.semanticRank)continue;
+        const hit=preview.get(item.id,needle);
+        if(hit && (hit.field!=="正文" || !item.title.toLowerCase().includes(needle.toLowerCase()))){
+          item.matchText=(hit.field==="正文"?"":hit.field+" · ")+(hit.pos>13?"…":"")+hit.excerpt.replace(/\s+/g," ").trim();
+        }
+      }
+    }
     if(q.quick) return {total:items.length,items};
     if (items.length) {
       const rowsById = new Map(items.map(row => {row.boardIds = [];return [row.id,row]}));
