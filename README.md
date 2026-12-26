@@ -2,9 +2,17 @@
 
 Windows 本地剪贴板与内容复用工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.12.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.12.0/Flow-Paste-1.12.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.12.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载 1.13.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.13.0/Flow-Paste-1.13.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.13.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
+
+## 1.13.0 双布局与岩灰主题
+
+- 默认打开快捷面板。点右上角「工作区」或按 Alt + 2 展开，点「快捷面板」或按 Alt + 1 收起。切换时保留搜索、筛选和已选记录，收起后恢复原来的停靠位置和高度。
+- 工作区左侧按类型、来源和常用标签筛选，中间可切换卡片、紧凑和列表，右侧预览、编辑、复制或粘贴。较窄的窗口可通过筛选按钮和空格预览操作。
+- 新增「岩灰」主题，使用暖灰底、近白卡片、黑色选中按钮和圆角图标。新安装默认使用岩灰，升级保留原有主题。点击调色盘或进入「设置 → 外观」即可切换。
+- 独立快捷搜索仍用 Ctrl + Alt + Space。右侧停靠、边缘唤出、模板、资料卡、标签和原有主题继续可用。
+- 修复快速连续滚动时同一页记录可能重复显示的问题。
 
 ## 1.12.0 界面与动效
 

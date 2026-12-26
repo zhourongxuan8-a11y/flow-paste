@@ -68,4 +68,6 @@
 !/out/main/semantic-worker.js
 !/out/main/semantic.js
 !/out/renderer/semantic.js
+!/out/renderer/workspace.js
+!/out/renderer/workspace.css
 !/scripts/test-library.cjs

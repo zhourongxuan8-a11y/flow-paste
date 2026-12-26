@@ -18,6 +18,8 @@ function Ks(value) {
 import { themeStage } from "../themes.js";
 import * as Motion from "../motion.js";
 const Tools = createTools(O, Yt);
+import {createWorkspace} from "../workspace.js";
+const Studio = createWorkspace(O,Yt,Tools.label);
 function tagLinks(tags,pick){
   return f.jsx("span",{className:"tag-summary",title:tags.join(" · "),
     children:tags.map(name=>f.jsx("button",{
@@ -75,6 +77,8 @@ function denseItem(S, index, selected, list, use, pick, keep, search) {
   ];
 }
 function Vy() {
+  const [expanded,setExpanded]=O.useState(false), [sort,setSort]=O.useState("");
+  const [settingsPage,settingsStart]=O.useState("general");
   const [tool, openTool] = O.useState(null),
     [quickMode, setQuickMode] = O.useState(false),
     [quickSession,startQuick]=O.useReducer(n=>n+1,0);
@@ -121,17 +125,21 @@ function Vy() {
     Pt = Cl.value,
     pinTimer = O.useRef(),
     [Ll, Ye] = O.useState(""),
-    side = ["right", "edge"].includes(m?.settings.panelPosition),
+    dock = !expanded && ["right", "edge"].includes(m?.settings.panelPosition),
+    side = dock || expanded,
     browseMode = m?.settings.browseMode || "cards",
     dense = browseMode!=="cards",
     [viewport, setViewport] = O.useState({width:window.innerWidth,height:window.innerHeight}),
-    sideStep = browseMode==="list" ? 42 : dense ? 80 : 182,
-    rows = side || !dense ? 1 : Math.max(1,Math.floor(viewport.height/sideStep)),
-    column = !dense ? Uu : Math.max(180, Math.floor((viewport.width+10)/Math.max(1,Math.floor((viewport.width+10)/276)))),
+    sideStep = browseMode==="list" ? 42 : dense ? 80 : expanded ? Math.max(182, Math.min(246,Math.floor((viewport.height+10)/3))) : 182,
+    // Number of records per step along the scroll axis.
+    rows = expanded && !dense ? Math.max(1,Math.floor((viewport.width+10)/234))
+      : side || !dense ? 1 : Math.max(1,Math.floor(viewport.height/sideStep)),
+    gap = dense || m?.settings.theme==="stone" ? 10 : Gh,
+    column = !dense ? m?.settings.theme==="stone" ? (viewport.width+gap)/Math.max(1,Math.round((viewport.width+gap)/292)) : Uu : Math.max(180, Math.floor((viewport.width+10)/Math.max(1,Math.floor((viewport.width+10)/276)))),
     stepSize = side ? sideStep : column,
     Qt = p[Wt],
     Ge = O.useRef(""),
-    Xe = O.useRef(!1),
+    Xe = O.useRef(null),
     se = O.useRef(!1),
     zl = O.useCallback((S) => {
       gt(S), clearTimeout(st.current), (st.current = setTimeout(() => gt(""), 3200));
@@ -153,14 +161,14 @@ function Vy() {
     inLibrary = F === library,
     filters = O.useMemo(
       () => ({
-        type: C,
+        type: C, sort,
         source: B,
         since: X ? Date.now() - X * 864e5 : void 0,
         library:inLibrary, tags:inLibrary?tags:[], usage:inLibrary?usage:"",
         untagged:inLibrary && usage==="untagged",
         category,
       }),
-      [C, B, X, inLibrary, tags, usage, category],
+      [C, B, X, inLibrary, tags, usage, category, sort],
     ),
     smart=Tools.useSemantic(!quickMode && inLibrary,!!m?.settings.semantic,Y,filters,P,()=>H.current?.focus()),
     ya = O.useCallback(
@@ -169,8 +177,8 @@ function Vy() {
     ),
     // Query callbacks change when semantic results arrive or a panel remounts.
     // Compare the actual filters instead. Remember only the two unfiltered views.
-    scopeKey = JSON.stringify([inLibrary,C,B,X,category,filters.tags,filters.usage,Y,smart.language]),
-    home = !C && !B && !X && !category && !filters.tags.length && !filters.usage && !Y && !smart.language
+    scopeKey = JSON.stringify([inLibrary,C,B,X,sort,category,filters.tags,filters.usage,Y,smart.language]),
+    home = !sort && !C && !B && !X && !category && !filters.tags.length && !filters.usage && !Y && !smart.language
       ? (inLibrary?"library":"history") : null,
     live = O.useRef({}),
     changes = O.useRef(),
@@ -285,6 +293,13 @@ function Vy() {
       () => (
         Yt.onChange((S) => {
           if (S.kind === "panelIdle") document.body.style.opacity = S.message ? "0" : "";
+          if (S.kind === "workspace") {
+            Motion.stopWheel(R.current);
+            clearPeek();
+            Ut(null);L(null);Jt(false);
+            rl.flushSync(()=>setExpanded(!!S.message));
+            if(!document.hidden)Motion.layoutChange(q.current,!!S.message);
+          }
           if (S.kind === "prefs") Vl();
           if (S.kind === "usage" && !quickRef.current && ["recent","frequent"].includes(ya().usage))xl();
           if (S.kind === "memo") {
@@ -329,7 +344,7 @@ function Vy() {
           if (
             (S.kind === "data" && !quickRef.current && (clearPeek(), Vl(), xl()),
             S.kind === "status" && (Vl(), S.message ? zl(S.message) : gt("")),
-            S.kind === "settings" && pt("settings"),
+            S.kind === "settings" && (settingsStart("general"),pt("settings")),
             S.kind === "hide" &&
               (Motion.reset(),
               Motion.stopWheel(R.current),
@@ -390,11 +405,16 @@ function Vy() {
     });
     observer.observe(el);
     return ()=>observer.disconnect();
-  },[quickMode,side]);
+  },[quickMode,side,expanded]);
   O.useLayoutEffect(() => {
     const el = R.current;
     if (!el) return;
-    const position = Motion.readingPosition(reading.current,p,stepSize,rows);
+    let position = Motion.readingPosition(reading.current,p,stepSize,rows);
+    if(reading.current?.selected===p[Wt]?.id && p.length && !quickMode){
+      const start=Math.floor(Wt/rows)*stepSize,span=side?el.clientHeight:el.clientWidth;
+      if(start<position || start+stepSize>position+span)
+        position=Math.max(0,start-Math.max(0,Math.floor(span/stepSize)-1)*stepSize);
+    }
     el.scrollTo(side?0:position,side?position:0);
     tt(Math.max(0, Math.floor((side ? el.scrollTop : el.scrollLeft) / stepSize) - 2)*rows);
     const vertical = (e) => Motion.wheel(el, e, true);
@@ -403,18 +423,21 @@ function Vy() {
       el.removeEventListener("wheel", vertical);
       Motion.stopWheel(el);
     };
-  }, [side, quickMode, rows, stepSize, browseMode]);
+  }, [side, expanded, quickMode, rows, stepSize, browseMode]);
   const ga = O.useCallback(async () => {
-      if (Xe.current || p.length >= Q || Ge.current !== ya) return;
-      Xe.current = !0;
-      const S = at.current;
+      const ticket=at.current, offset=p.length;
+      if (offset>=Q || Ge.current!==ya ||
+          (Xe.current?.ticket===ticket && Xe.current.offset===offset)) return;
+      // Multiple scroll events can see the same page before React commits it.
+      // Keep the offset reserved across that gap and reject obsolete responses.
+      const request=Xe.current={ticket,offset};
       try {
-        const _ = await Yt.query({ ...ya(), offset: p.length, limit: 60 });
-        at.current === S && Ge.current === ya && d((J) => [...J, ..._.items]);
-      } catch (_) {
-        kt(String(_));
-      } finally {
-        Xe.current = !1;
+        const page=await Yt.query({...ya(),offset,limit:60});
+        if(at.current!==ticket || Ge.current!==ya || Xe.current!==request)return;
+        d(items=>items.length===offset ? [...items,...page.items] : items);
+      } catch (error) {
+        if (Xe.current===request)Xe.current=null;
+        if (at.current===ticket)kt(String(error));
       }
     }, [p.length, Q, ya]),
     Qe = O.useCallback(
@@ -425,16 +448,17 @@ function Vy() {
         const list = R.current;
         if (list) {
           Motion.stopWheel(list);
-          const step = stepSize, size = dense ? step - 8 : side ? sideStep - 12 : ic;
+          const step = stepSize, size = dense ? step - 8 : side ? sideStep - 10 : column-gap;
           const axis = side ? "scrollTop" : "scrollLeft",
             span = side ? list.clientHeight : list.clientWidth;
           const start = Math.floor(S/rows) * step,
             pos = list[axis];
+          const pad=side?10:gap;
           const goal =
             start < pos
               ? start
-              : start + size + 12 > pos + span
-                ? Math.max(0, start + size + 12 - span)
+              : start + size + pad > pos + span
+                ? Math.max(0, start + size + pad - span)
                 : pos;
           restoreFocus.current = !!document.activeElement?.closest(".clip-card");
           if (goal !== pos) {
@@ -446,7 +470,7 @@ function Vy() {
         }
         S > p.length - 10 && ga();
       },
-      [p, ga, side, rows, stepSize, dense],
+      [p, ga, side, rows, stepSize, dense, gap, column],
     ),
     te = O.useCallback(
       async (S, _ = !1, J = !1) => {
@@ -513,11 +537,16 @@ function Vy() {
   O.useEffect(() => {
     const S = (_) => {
       if (_.isComposing || ot.current || _.keyCode === 229) return;
+      if(!tool&&!it&&!quickMode&&_.altKey&&!_.ctrlKey&&["1","2"].includes(_.key)){
+        _.preventDefault();changeLayout(_.key==="2");return;
+      }
       if (tool) {
         if (_.key === "Escape") closeTool();
         return;
       }
       if (quickMode) return;
+      if(_.ctrlKey && _.key.toLowerCase()==="c" && window.getSelection()?.toString() &&
+        window.getSelection()?.anchorNode?.parentElement?.closest(".studio-detail"))return;
       pendingEnter.current=null;
       const stale=Ge.current!==ya || (H.current && H.current.value!==Y);
       if(!it && !j && !rt && !Xt && _.target===H.current && _.ctrlKey && !_.shiftKey && !_.altKey &&
@@ -628,11 +657,11 @@ function Vy() {
             return;
           }
           if ((side || dense) && ["ArrowDown", "ArrowUp"].includes(_.key)) {
-            _.preventDefault(), Qe(Wt + (_.key === "ArrowDown" ? 1 : -1));
+            _.preventDefault(), Qe(Wt + (_.key === "ArrowDown" ? 1 : -1)*(expanded?rows:1));
             return;
           }
           if (_.key === "ArrowRight" || _.key === "ArrowLeft") {
-            _.preventDefault(), Qe(Wt + (_.key === "ArrowRight" ? rows : -rows));
+            _.preventDefault(), Qe(Wt + (_.key === "ArrowRight" ? 1 : -1)*(expanded?1:rows));
             return;
           }
           if (_.key === "Home") {
@@ -661,7 +690,7 @@ function Vy() {
       }
     };
     return window.addEventListener("keydown", S), () => window.removeEventListener("keydown", S);
-  }, [Wt, p, Qt, $, it, Xt, j, rt, Y, Qe, te, Sa, side, tool, quickMode, F, m, V, ya]);
+  }, [Wt, p, Qt, $, it, Xt, j, rt, Y, Qe, te, Sa, side, expanded, rows, tool, quickMode, F, m, V, ya]);
   const ze = $.length ? $ : Qt ? [Qt.id] : [];
   const hasSelectedImage=$.length>1 && p.some(c=>(c.type==="image" || c.image) && $.includes(c.id));
   function Hu(S, _, J) {
@@ -927,6 +956,16 @@ function Vy() {
     L({scope,trigger,width,top:Math.round(rect.bottom)+7,
       left:Math.max(12,Math.min(rect.left+rect.width/2-width/2,innerWidth-width-12))});
   }
+  function changeLayout(value){
+    if(value===expanded)return;
+    const list=R.current;
+    if(list)reading.current=Motion.bookmark(p,side?list.scrollTop:list.scrollLeft,stepSize,rows,Wt);
+    Nl(async()=>{
+      await Yt.workspace(value);
+      if(document.activeElement?.closest(".studio-layout"))
+        (R.current?.querySelector('[data-index="'+Wt+'"]')||H.current)?.focus({preventScroll:true});
+    });
+  }
   function switchSection(scope) {
     Jt(false);
     Ut(null);
@@ -934,7 +973,7 @@ function Vy() {
   }
   return f.jsxs("main", {
     ref: q,
-    className: `app view-${browseMode} ${side ? "docked" : Pl ? "compact" : ""} ${(m?.settings.hiddenParts || []).map((part) => "hide-" + part).join(" ")}`,
+    className: `app view-${browseMode} ${expanded ? "workspace" : dock ? "docked" : Pl ? "compact" : ""} ${(m?.settings.hiddenParts || []).map((part) => "hide-" + part).join(" ")}`,
     onPointerDown: () => {
       yl();
       Jt(false);
@@ -961,7 +1000,7 @@ function Vy() {
             className: "brand",
             title: "Flow Paste",
             children: [
-              f.jsx(Yh, {}),
+              m?.settings.theme==="stone" ? Studio.brand() : f.jsx(Yh, {}),
               f.jsxs("span", {
                 className: "brand-name",
                 children: ["Flow Paste", f.jsx("span", { className: "brand-caption", children: "随身剪贴簿" })],
@@ -1048,14 +1087,16 @@ function Vy() {
             },
             children: m?.paused ? f.jsx(_y, { size: 17 }) : f.jsx(Ey, { size: 17 }),
           }),
+          Studio.button("palette","主题与外观",()=>{settingsStart("appearance");pt("settings")},"palette-control"),
           f.jsx("button", {
             className: "icon-button",
             title: "设置", "aria-haspopup": "dialog",
             "aria-label": "设置",
-            onClick: () => pt("settings"),
+            onClick: () => {settingsStart("general");pt("settings")},
             children: f.jsx(Bh, { size: 19 }),
           }),
-          side &&
+          f.jsx(Studio.Layout,{expanded,change:changeLayout}),
+          dock &&
             f.jsx("button", {
               className: "icon-button dock-pin " + (m.settings.panelPosition === "right" ? "active" : ""),
               title: m.settings.panelPosition === "right" ? "切换为自动隐藏" : "保持置顶",
@@ -1184,6 +1225,8 @@ function Vy() {
             ],
           }),
           smart.select,
+          f.jsx(Studio.Views,{mode:browseMode,expanded:side,sort,order:setSort,library:inLibrary,step:n=>Qe(Wt+n),
+            save:v=>Nl(async()=>{await Yt.settings({browseMode:v});await Vl()})}),
           $.length > 1
             ? hasSelectedImage
               ? f.jsx("span",{className:"merge-reason",children:"取消选图后可合并"})
@@ -1218,6 +1261,9 @@ function Vy() {
       f.jsxs("div", {
         className: "history-body",
         children: [
+        expanded && f.jsx(Studio.Filters,{app:m,library:inLibrary,type:C,source:B,category,
+          setType:E,setCategory,setSource:et,pick:pickGroup,tags,
+          reset:()=>{E("");et("");At(0);setTags([]);setUsage("");setCategory("");smart.reset()}}),
         f.jsx("div", {
         className: "cards-scroll",
         "aria-busy":r || Ge.current!==ya,
@@ -1231,7 +1277,7 @@ function Vy() {
           if(!S)return;
           reading.current=Motion.bookmark(p,side?S.scrollTop:S.scrollLeft,stepSize,rows,Wt);
           if (side) {
-            tt(Math.max(0, Math.floor(S.scrollTop / sideStep) - 2));
+            tt(Math.max(0, Math.floor(S.scrollTop / sideStep) - 2)*rows);
             if (S.scrollTop + S.clientHeight > S.scrollHeight - sideStep * 8) ga();
             return;
           }
@@ -1243,10 +1289,11 @@ function Vy() {
               "div",
               {
                 className: "cards-track",
+                "data-loaded":p.length,
                 role: "listbox",
                 "aria-label": "剪贴板记录",
                 "aria-multiselectable": "true",
-                style: side ? { height: p.length * sideStep } : { width: Math.ceil(p.length / rows)*column - (dense ? 10 : Gh) },
+                style: side ? { height: Math.ceil(p.length/rows)*sideStep } : { width: Math.ceil(p.length / rows)*column - gap },
                 children: ml.map((S, _) => {
                   const excerpt=!dense && S.type==="text"?cardExcerpt(S):null;
                   const J = ul + _,
@@ -1270,8 +1317,12 @@ function Vy() {
                           left:side?0:Math.floor(J/rows)*column,top:(side?J:J%rows)*sideStep,
                           width:side?"100%":column-10,height:sideStep-(browseMode==="list"?3:7)
                         } : side
-                          ? { left: 0, top: J * sideStep, height: sideStep - 12, width: "100%" }
-                          : { left: J * Uu, width: ic }),
+                          ? expanded ? {
+                              left:"calc("+J%rows+" * (100% + 10px) / "+rows+")",
+                              width:"calc((100% + 10px) / "+rows+" - 10px)",
+                              top:Math.floor(J/rows)*sideStep,height:sideStep-10
+                            } : { left: 0, top: J * sideStep, height: sideStep - 12, width: "100%" }
+                          : { left: J * column, width: column-gap }),
                         "--card-color": mt,
                       },
                       onClick: (Lt) => Hu(Lt, S, J),
@@ -1308,7 +1359,7 @@ function Vy() {
                           children: [
                             f.jsx("span", {
                               className: "source-icon",
-                              children:
+                              children:m?.settings.theme==="stone"?Studio.badge(S.source):
                                 S.type === "image"
                                   ? f.jsx(ry, { size: 14 })
                                   : S.type === "link"
@@ -1349,6 +1400,13 @@ function Vy() {
                               !!S.uses &&
                               f.jsx("span", { className: "memo-flag", children: S.uses + "次" }),
                             f.jsx("span", { className: "card-age", children: Ly(S.copiedAt) }),
+                            (expanded||m?.settings.theme==="stone") && Studio.button("more","更多操作",e=>{
+                              e.stopPropagation();
+                              if(e.detail>1)return;
+                              const box=e.currentTarget.getBoundingClientRect();
+                              if(!Rt){selectionAnchor.current=S.id;Ct([S.id]);vl(J)}
+                              Ut({x:box.right,y:box.bottom,clip:S});
+                            },"studio-more"),
                           ],
                         }),
                         f.jsx("div", {
@@ -1382,6 +1440,7 @@ function Vy() {
                                       f.jsxs("div", {
                                         className: "link-cover",
                                         children: [
+                                          m?.settings.theme==="stone" && Studio.site(S.text),
                                           f.jsx("span", {
                                             className: "link-heading",
                                             title: linkHeading(S),
@@ -1391,7 +1450,7 @@ function Vy() {
                                         ],
                                       }),
                                       f.jsx("p", { className: "link-url", title: S.text, children: highlighted(O.createElement,S.matchText || S.text.slice(0, 2048),smart.search) }),
-                                      f.jsxs("span", {
+                                      m?.settings.theme!=="stone" && f.jsxs("span", {
                                         className: "domain",
                                         children: [f.jsx("span", { className: "tiny-dot" }), Js(S.text)],
                                       }),
@@ -1478,7 +1537,9 @@ function Vy() {
               ],
             }),
       }),
-        themeStage(f, m?.settings.theme, p, Wt, $, Qe, choose, Yt),
+        expanded ? f.jsx(Studio.Preview,{clip:Qt,open:Sa,edit:c=>c.kind==="clip"?Sa(c):editTool(c),
+          editTags:editTool,pick:pickGroup,paste:choose,multi:$.length>1,busy:r||Ge.current!==ya})
+          : themeStage(f, m?.settings.theme, p, Wt, $, Qe, choose, Yt),
         ],
       }),
       f.jsxs("footer", {
@@ -1676,7 +1737,7 @@ function Vy() {
               Pt === "settings" &&
                 m &&
                 f.jsx(Ky, {
-                  state: m,
+                  state: m, initial:settingsPage,
                   save: async (S) => {
                     Object.keys(S).length && (await Yt.settings(S)), await Vl(), zl("设置已保存");
                   },
@@ -1943,8 +2004,8 @@ function DataTransferPanel() {
     ],
   });
 }
-function Ky({ state: m, save: M, clear: p }) {
-  const [d, Q] = O.useState("general"),
+function Ky({ state: m, save: M, clear: p, initial }) {
+  const [d, Q] = O.useState(initial),
     [K, F] = O.useState(
       m.settings.excludedApps.join(`
 `),
@@ -1993,7 +2054,7 @@ function Ky({ state: m, save: M, clear: p }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.12.0", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.13.0", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -2073,7 +2134,7 @@ function Ky({ state: m, save: M, clear: p }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.12.0"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.13.0"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]
@@ -2138,6 +2199,7 @@ function Ky({ state: m, save: M, clear: p }) {
                   f.jsx("div", {
                     className: "theme-options",
                     children: [
+                      { id: "stone", label: "岩灰" },
                       { id: "light", label: "暖纸", icon: Dh },
                       { id: "dark", label: "夜墨", icon: by },
                       { id: "system", label: "跟随系统", icon: gy },

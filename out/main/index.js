@@ -265,7 +265,7 @@ class ShortcutManager {
 }
 electron.protocol.registerSchemesAsPrivileged([{ scheme: "paste-asset", privileges: { secure: true, standard: true, supportFetchAPI: true } }]);
 function nativeAppearance(theme) {
-  return theme === "orbit" ? "dark" : theme === "courier" ? "light" : theme;
+  return theme === "orbit" ? "dark" : (theme === "courier" || theme === "stone") ? "light" : theme;
 }
 const testing = process.argv.includes("--self-test");
 const testOutput = process.env.PASTE_TEST_OUTPUT || node_path.join(process.cwd(), "outputs");
@@ -281,9 +281,10 @@ let manualLaunchPending = false, panelReady = false;
 let window, tray, store, bridge, settings = { ...types.defaults };
 let paused = testing || demo, warning = "", quitting = false, capturing = Promise.resolve(), resizeTimer;
 let transferring = false, pendingTarget, captureEpoch = 0;
+let workspace = false;
 let returnToDock = false, quick = false, quickRegistered = false, expander, generation = 0;
 let desktop, interacting=false;
-const docked = () => !quick && settings.panelPosition !== "bottom";
+const docked = () => !workspace && !quick && settings.panelPosition !== "bottom";
 function stopExpansion() {
   generation++;
   const child = expander;
@@ -487,6 +488,10 @@ function panelBounds(target, current = false) {
     const width=Math.min(560,area.width),height=Math.min(386,area.height);
     return {width,height,x:area.x+Math.round((area.width-width)/2),y:area.y+Math.round((area.height-height)*0.33)};
   }
+  if (workspace) {
+    const width = Math.min(1500, area.width - 24), height = Math.min(966, area.height - 24);
+    return {width, height, x:area.x+Math.round((area.width-width)/2), y:area.y+Math.round((area.height-height)/2)};
+  }
   if (docked()) {
     const width = Math.min(area.width, Math.max(400, Math.min(480, Math.round(area.width * 0.28))));
     return { x: area.x + area.width - width, y: area.y, width, height: area.height };
@@ -515,6 +520,7 @@ async function showPanel(search = false) {
     const focused = window.isVisible() && window.isFocused();
     const target = focused ? null : await captureDestination();
     if (!focused) targetValid = !!target?.valid;
+    resetWorkspace();
     returnToDock = search && docked() && window.isVisible();
     const modeChanged = quick !== search;
     quick = search;
@@ -536,6 +542,12 @@ async function showPanel(search = false) {
     showing = false;
     flushToggle();
   }
+}
+// Expanded mode belongs to the visible session, never to saved docking preferences.
+function resetWorkspace(){
+  if (!workspace) return;
+  workspace=false;
+  notify("workspace",false);
 }
 function restoreSidebar(){
   if (!returnToDock || !quick || quitting || window.isDestroyed()) return;
@@ -756,7 +768,7 @@ function validateQuery(value) {
   if (q.source !== void 0) string(q.source);
   if (q.type && !["text", "link", "image"].includes(q.type)) throw new Error("类型无效");
   for (const key of ["since", "offset", "limit"]) if (q[key] !== void 0 && (!Number.isFinite(q[key]) || q[key] < 0)) throw new Error("查询范围无效");
-  return { language:["zh","en","pt","es"].includes(q.language)?q.language:"",
+  return { sort:["old","name"].includes(q.sort)?q.sort:"", language:["zh","en","pt","es"].includes(q.language)?q.language:"",
     semanticIds:settings.semantic && Array.isArray(q.semanticIds)?ids(q.semanticIds.slice(0,12)):[],
     tags:Array.isArray(q.tags)?q.tags.map(t=>string(t,240)):[], usage:["recent","frequent"].includes(q.usage)?q.usage:"",
     summary:true,frequent:!!settings.frequent,library:!!q.library, quick:!!q.quick, category:string(q.category||"",30), untagged:!!q.untagged, search: q.search, source: q.source, type: q.type, since: q.since, offset: q.offset, limit: q.limit };
@@ -782,7 +794,7 @@ async function applySettings(patch) {
     next.panelPosition = patch.panelPosition;
   }
   if (patch.theme !== void 0) {
-    if (!["system", "dark", "light", "orbit", "courier"].includes(patch.theme)) throw new Error("主题无效");
+    if (!["system", "dark", "light", "orbit", "courier", "stone"].includes(patch.theme)) throw new Error("主题无效");
     next.theme = patch.theme;
   }
   if (patch.retentionDays !== void 0) {
@@ -810,7 +822,7 @@ async function applySettings(patch) {
   else await persist();
   settings = next;
   if ("expand" in patch || "excludedApps" in patch) updateExpansion();
-  if (patch.panelPosition !== undefined) window.setBounds(panelBounds(null, true));
+  if (patch.panelPosition !== undefined) { resetWorkspace(); window.setBounds(panelBounds(null, true)); }
   if ("edgeDelay" in patch || "panelPosition" in patch || "autoOcr" in patch)desktop?.configure();
   electron.nativeTheme.themeSource = nativeAppearance(settings.theme);
   notify(["frequent","retentionDays","maxBytes"].some(k=>k in patch)?"data":"prefs");
@@ -901,6 +913,18 @@ function setupIPC() {
         return semantic.manage(args[0]);
       }
       case "checkUpdates": return checkUpdates(true);
+      case "workspaceCounts": return store.call("workspaceCounts",args[0]===true);
+      case "workspace": {
+        if(typeof args[0]!=="boolean" || !window.isVisible() || quick || pasting || hiding || transferring) return workspace;
+        if(workspace!==args[0]){
+          const previous=workspace;
+          workspace=args[0];
+          try { window.setBounds(panelBounds(null,true)); }
+          catch (e) { workspace=previous; throw e; }
+          notify("workspace",workspace);
+        }
+        return workspace;
+      }
       case "quick": return showPanel(true);
       case "output": {
         const used=ids(args[2]||[]);
@@ -1002,7 +1026,7 @@ function setupIPC() {
       case "hide":
         return hidePanel();
       case "resize": {
-        if (docked()) return;
+        if (workspace || quick || docked()) return;
         const height = Number(args[0]);
         if (!Number.isFinite(height)) throw new Error("高度无效");
         settings.panelHeight = Math.max(260, Math.min(height, 800));
@@ -1095,6 +1119,7 @@ async function run() {
     icon: iconPath,
     webPreferences: { preload: node_path.join(__dirname, "../preload/index.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
+  window.on("hide", resetWorkspace);
   window.on("hide", schedulePanelIdle);
   window.on("hide", semantic.cancel);
   window.on("show", wakePanel);
@@ -1119,7 +1144,7 @@ async function run() {
   });
   window.webContents.on("render-process-gone", () => shortcuts.cancelRecording());
   desktop=require("./desktop.js")({electron,store,window,assetRoot,helper:node_path.join(node_path.dirname(bridgePath),"Expand.exe"),
-    settings:()=>settings,blocked:()=>interacting&&window.isVisible()||transferring||showing||hiding||pasting||shortcuts.status().recording||quick&&window.isVisible(),
+    settings:()=>settings,blocked:()=>interacting&&window.isVisible()||transferring||showing||hiding||pasting||shortcuts.status().recording||(quick||workspace)&&window.isVisible(),
     showEdge:display=>{
       wakePanel();
       if(quick){quick=false;notify("mode","full")}

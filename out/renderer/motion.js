@@ -82,6 +82,17 @@ export function shift(el, delta, vertical, fade = false) {
   }));
   return run(el, frames, ((p.length - 1) * 1000) / 120, "linear", { delta, v, vertical });
 }
+// Electron resizes the native window once. Animate only its newly revealed content.
+export function layoutChange(app,expanded){
+  if(!app || document.hidden || reduced())return;
+  const body=app.querySelector(".history-body");
+  const dock=app.classList.contains("docked");
+  const start=expanded?"inset(30% 0 0 0 round 22px)":dock?"inset(0 0 0 12% round 18px)":"inset(12% 0 0 0 round 18px)";
+  app.getAnimations().filter(a=>a.id==="layout-change").forEach(a=>a.cancel());
+  app.animate([{clipPath:start,opacity:.7},{clipPath:"inset(0 round 18px)",opacity:1}],
+    {id:"layout-change",duration:expanded?245:175,easing:tokens.ease});
+  if(!expanded)shift(body?.querySelector(".cards-track"),tokens.lift,!dock,true);
+}
 export function reveal(edge = false) {
   const el = document.querySelector("main.app");
   if (!el) return;

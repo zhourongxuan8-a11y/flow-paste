@@ -39,6 +39,8 @@
   "out/renderer/semantic.js": true,
   "out/renderer/themes.css": true,
   "out/renderer/themes.js": true,
+  "out/renderer/workspace.css": true,
+  "out/renderer/workspace.js": true,
   "out/renderer/tools.js": true,
   "package.json": true,
   "resources/Expand.exe": "bd17ea5e2af4a62c6ffad03a5b6322ade0dab5efb53653e68b9d1cf1ff938924",

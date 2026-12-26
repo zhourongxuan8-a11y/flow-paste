@@ -21,6 +21,7 @@ if (schema === 0) db.transaction(() => {
     CREATE TABLE pins(clipId TEXT REFERENCES clips(id) ON DELETE CASCADE,boardId TEXT REFERENCES boards(id) ON DELETE CASCADE,PRIMARY KEY(clipId,boardId));
     CREATE INDEX pins_board ON pins(boardId,clipId);
     CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+    INSERT INTO settings(key,value) VALUES('theme','"stone"');
     PRAGMA user_version = 1;
   `);
 })();
@@ -184,7 +185,10 @@ const methods = {
     // Only the empty quick launcher gives the newest actual copy the first slot.
     const latest = q.quick && !where && !q.boardId && !q.library
       ? "clips.id=(SELECT c.id FROM clips c WHERE NOT EXISTS(SELECT 1 FROM details d WHERE d.clipId=c.id AND d.kind IN ('phrase','profile')) ORDER BY c.copiedAt DESC,c.id DESC LIMIT 1) DESC," : "";
-    const items = db.prepare("SELECT "+fields+rankField+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+latest+(rankField?"semanticRank,":"")+order+chronology+" DESC,id DESC LIMIT ? OFFSET ?").all(...rankArgs,...(q.boardId?[q.boardId]:[]),...args,...(q.boardId?[q.boardId]:[]), Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
+    // Sort before pagination. Preserve pin priority and semantic results.
+    const sort = q.sort==="name" ? "clips.title COLLATE NOCASE ASC," : "";
+    const direction=q.sort==="old" ? " ASC,id ASC" : " DESC,id DESC";
+    const items = db.prepare("SELECT "+fields+rankField+(q.boardId?",l.top fixed":"")+" FROM clips "+join+" "+where+" ORDER BY "+latest+(rankField?"semanticRank,":"")+order+sort+chronology+direction+" LIMIT ? OFFSET ?").all(...rankArgs,...(q.boardId?[q.boardId]:[]),...args,...(q.boardId?[q.boardId]:[]), Math.max(1, Math.min(q.limit || 60, 120)), Math.max(0, q.offset || 0));
     // Fetch a small window around a literal match only for the visible result page.
     // Profile field values stay out of quick-search previews.
     const needle=q.search?.trim().replaceAll("／","/");
@@ -275,6 +279,10 @@ const methods = {
         else db.prepare("DELETE FROM pins WHERE clipId=? AND boardId=?").run(id, board);
       }
     })();
+  },
+  workspaceCounts(library) {
+    const where=library?" WHERE id IN (SELECT clipId FROM details WHERE kind!='clip')":"";
+    return db.prepare("SELECT source,type,count(*) AS count FROM clips"+where+" GROUP BY source,type ORDER BY count(*) DESC").all();
   },
   stats() {
     return { ...db.prepare("SELECT COUNT(*) AS count,COALESCE(SUM(bytes),0) AS bytes FROM clips").get(), sources: db.prepare("SELECT DISTINCT source FROM clips ORDER BY source").all().map((c) => c.source) };

@@ -43,6 +43,137 @@ function landscape() {
   return electron.nativeImage.createFromBitmap(pixels, { width: w, height: h });
 }
 async function selfTest(c) {
+  if(process.argv.includes("--workspace-only")){
+    const run=s=>c.window.webContents.executeJavaScript(s);
+    const click=selector=>run("document.querySelector("+JSON.stringify(selector)+").click()");
+    const ready=selector=>until(()=>run("!!document.querySelector("+JSON.stringify(selector)+")"));
+    const shot=async name=>{
+      await wait(390);
+      const img=await c.window.webContents.capturePage();
+      node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,name+".png"),img.resize({width:c.window.getSize()[0]}).toPNG());
+    };
+    const samples=["设计周海报修改意见\n主视觉保留山和湖面的倒影，标题向左移一点。横版和竖版各出一张，周五下午一起看。","https://dribbble.com","本周工作安排\n周三确认版式，周四完成印刷打样。\n周五 15:00，二楼会议室评审。","const accent = '#171715';\nconst surface = '#faf9f7';","寄样信息\n明天下午两点后可以收件。","https://figma.com/community","卡片入场曲线\ntransition: transform 180ms ease-out;"];
+    const data=Array.from({length:137},(_,i)=>makeClip(samples[i]||"项目记录 "+i,["微信","Chrome","备忘录","VS Code"][i%4],(i+1)*60000));
+    await c.store.call("seed",data);
+    const png=landscape().toPNG();
+    await c.store.call("librarySave",{kind:"phrase",title:"山湖日落 · 横版插画",text:"设计预览",tags:["设计","灵感"],picture:{png,thumb:png,width:960,height:640}});
+    c.notify("data");
+    await c.showPanel();
+    await ready("article");
+    const bounds=c.window.getBounds();
+    assert.equal(await run("document.documentElement.dataset.theme"),"stone");
+    assert.equal(await run("!!document.querySelector('.workspace')"),false);
+    await shot("quick");
+    await click("article[data-index='1']");
+    const selected=()=>run("document.querySelector('article[aria-selected=true]')?.dataset.clipId");
+    const selectedId=await selected();
+    assert.equal(selectedId,data[0].id);
+    await click(".studio-layout button:last-child");
+    await ready(".workspace .studio-detail");
+    assert.ok(c.window.getBounds().height>bounds.height);
+    assert.equal(await selected(),selectedId);
+    await until(()=>run("document.querySelector('.studio-sources')?.children.length>=4"));
+    c.window.setResizable(true);
+    for(const [width,height] of [[1440,900],[1280,800],[1024,720],[950,690]]){
+      c.window.setBounds({x:10,y:15,width,height});
+      await shot("workspace-"+width);
+      assert.ok(await run("document.querySelector('.studio-detail').innerText.includes('主视觉')"));
+      assert.ok(await run("['.toolbar','.collection-head','.history-body','.cards-scroll'].every(s=>{let b=document.querySelector(s);return b.scrollWidth<=b.clientWidth+2})"),"工作区溢出 "+width);
+    }
+    const sink=c.testMetrics.fixture={writes:[],items:[]};
+    await click(".studio-preview footer button:first-child");
+    await until(()=>sink.writes.length===1);
+    assert.equal(await sink.writes[0]["text/plain"].text(),data[0].text);
+    await click(".studio-preview footer button:last-child");
+    await until(()=>sink.writes.length===2);
+    assert.equal(await sink.writes[1]["text/plain"].text(),data[0].text);
+    await run("document.querySelector('article[data-index=\"2\"]').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))");
+    await until(()=>run("document.querySelectorAll('article[aria-selected=true]').length===2"));
+    await click(".studio-layout button:first-child");
+    await until(()=>run("!document.querySelector('.workspace')"));
+    assert.equal(await run("document.querySelectorAll('article[aria-selected=true]').length"),2);
+    await click(".studio-layout button:last-child");
+    await ready(".workspace");
+    assert.equal(await run("document.querySelectorAll('article[aria-selected=true]').length"),2);
+    assert.ok(await run("document.querySelector('.studio-preview footer button').disabled"));
+    await click("article[data-index='1']");
+    const fill=value=>run("((el,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('.search-box input'),"+JSON.stringify(value)+")");
+    await fill("海报修改意见");
+    await until(()=>run("document.querySelector('.result-count').innerText.includes('1 项')"));
+    await click(".studio-layout button:first-child");
+    await until(()=>run("!document.querySelector('.workspace')"));
+    assert.equal(await run("document.querySelector('.search-box input').value"),"海报修改意见");
+    await click(".studio-layout button:last-child");
+    await ready(".workspace");
+    assert.equal(await selected(),selectedId);
+    await fill("");
+    await ready(".cards-track[data-loaded='60']");
+    await click(".studio-filters [title='链接']");
+    await until(()=>run("document.querySelectorAll('article').length===2"));
+    await click(".studio-filters header button");
+    await ready("article[data-index='5']");
+    await click(".studio-sources [title='微信']");
+    await until(()=>run("document.querySelector('.result-count').innerText.includes('35 项')"));
+    await click(".studio-layout button:first-child");
+    await until(()=>run("!document.querySelector('.workspace')"));
+    assert.deepEqual(c.window.getBounds(),bounds);
+    assert.ok(await run("document.querySelector('.result-count').innerText.includes('35 项')"));
+    await click(".studio-layout button:last-child");
+    await ready(".workspace");
+    await click(".studio-filters header button");
+    await until(()=>run("document.querySelector('.result-count').innerText.includes('138 项')"));
+    await run("const order=document.querySelector('.studio-order select');order.value='old';order.dispatchEvent(new Event('change',{bubbles:true}))");
+    await until(async()=>await selected()===data[136].id);
+    await run("document.querySelector('article').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))");
+    await until(async()=>await selected()!==data[136].id);
+    // Check the beginning and end of each page after the native resize has painted.
+    await run("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
+    for(const [loaded,last] of [[60,59],[120,119],[138,137]]){
+      await ready(".cards-track[data-loaded='"+loaded+"']");
+      const pos=await run("(()=>{const list=document.querySelector('.cards-scroll');list.scrollTop=list.scrollHeight;for(let i=0;i<4;i++)list.dispatchEvent(new Event('scroll'));return [list.scrollTop,list.scrollHeight,list.clientHeight]})()");
+      try{
+        await ready("article[data-index='"+last+"']");
+      }catch{
+        const after=await run("(()=>{const list=document.querySelector('.cards-scroll');return [list.scrollTop,list.scrollHeight,list.clientHeight,list.firstElementChild.dataset.loaded,[...list.querySelectorAll('article')].map(el=>el.dataset.index)]})()");
+        throw Error("分页定位失败 "+JSON.stringify({loaded,last,pos,after}));
+      }
+    }
+    await click("article[data-index='137']");
+    const tail=await selected();
+    assert.equal(await run("document.querySelector('.studio-detail h3')?.innerText"),"山湖日落 · 横版插画");
+    await click(".studio-layout button:first-child");
+    await until(()=>run("!document.querySelector('.workspace')"));
+    await until(async()=>await selected()===tail);
+    await click(".studio-layout button:last-child");
+    await ready(".workspace");
+    await until(async()=>await selected()===tail);
+    await click(".studio-switch button:last-child");
+    await ready(".workspace.view-list");
+    await shot("list");
+    await click(".palette-control");
+    await ready(".theme-choice");
+    await click(".theme-choice:has(.dark)");
+    await until(()=>run("document.documentElement.dataset.theme==='dark'"));
+    await click(".theme-choice:has(.stone)");
+    await until(()=>run("document.documentElement.dataset.theme==='stone'"));
+    await shot("settings");
+    await click("[aria-label=关闭对话框]");
+    await run("window.paste.hide()");
+    await c.showPanel();
+    await until(()=>run("!!document.querySelector('.app:not(.workspace)')"));
+    assert.deepEqual(c.window.getBounds(),bounds);
+    await c.setSettings({panelPosition:"edge"});
+    await ready(".docked");
+    const dock=c.window.getBounds();
+    await shot("docked");
+    await click(".studio-layout button:last-child");
+    await ready(".workspace");
+    await click(".studio-layout button:first-child");
+    await ready(".docked");
+    assert.deepEqual(c.window.getBounds(),dock);
+    node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"passed.txt"),"PASS workspace, filters, paging, sorting, themes and dock restore");
+    return;
+  }
   if(process.argv.includes("--journey-only")){
     // On a fresh Windows machine the native helper may start after the renderer.
     // The fixture uses readCapture's real sequence checks, so wait before copying.
@@ -482,7 +613,7 @@ async function selfTest(c) {
       await until(() => run("!document.querySelector('.art-stage')"));
       return;
     }
-    assert.equal((await c.state()).settings.theme, "system");
+    assert.equal((await c.state()).settings.theme, "stone");
     for (const [i, text] of ["周五下午三点，老地方见。","https://type.today","品牌手册","发布会流程","https://figma.com","给设计组的留言","回访清单"].entries())
       await c.store.call("add", makeClip(text, i % 2 ? "Edge" : "Notion", i * 60000));
     c.notify("data");
@@ -496,7 +627,7 @@ async function selfTest(c) {
       await run("[...document.querySelectorAll('.settings-layout aside button')].find(b=>b.textContent.includes('外观')).click()");
       await wait(150);
       assert.equal(await run("document.querySelectorAll('.clean-options').length"), 1);
-      assert.equal(await run("document.querySelectorAll('.theme-choice').length"), 5);
+      assert.equal(await run("document.querySelectorAll('.theme-choice').length"), 6);
       await click('.theme-choice:has(.' + theme + ')');
       await until(async () => (await c.state()).settings.theme === theme);
       await run("document.querySelector('.theme-choice.chosen').scrollIntoView({block:'center'})");
