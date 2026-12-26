@@ -10,6 +10,7 @@ const node_child_process = require("node:child_process");
 const node_readline = require("node:readline");
 const node_events = require("node:events");
 const types = require("./chunks/types-BLuK7iaR.js");
+const geometry = require("./window-geometry.js");
 class Store {
   worker;
   failure;
@@ -281,10 +282,12 @@ let manualLaunchPending = false, panelReady = false;
 let window, tray, store, bridge, settings = { ...types.defaults };
 let paused = testing || demo, warning = "", quitting = false, capturing = Promise.resolve(), resizeTimer;
 let transferring = false, pendingTarget, captureEpoch = 0;
-let workspace = false;
+let workspace = false, settingsWindow = false, gesture, settingsReturnDisplay;
+const floatingBounds = {workspace:new Map(),settings:new Map()};
+const floatingMode = () => settingsWindow ? "settings" : workspace ? "workspace" : null;
 let returnToDock = false, quick = false, quickRegistered = false, expander, generation = 0;
 let desktop, interacting=false;
-const docked = () => !workspace && !quick && settings.panelPosition !== "bottom";
+const docked = () => !floatingMode() && !quick && settings.panelPosition !== "bottom";
 function stopExpansion() {
   generation++;
   const child = expander;
@@ -488,9 +491,10 @@ function panelBounds(target, current = false) {
     const width=Math.min(560,area.width),height=Math.min(386,area.height);
     return {width,height,x:area.x+Math.round((area.width-width)/2),y:area.y+Math.round((area.height-height)*0.33)};
   }
-  if (workspace) {
-    const width = Math.min(1500, area.width - 24), height = Math.min(966, area.height - 24);
-    return {width, height, x:area.x+Math.round((area.width-width)/2), y:area.y+Math.round((area.height-height)/2)};
+  const mode=floatingMode();
+  if (mode) {
+    const remembered=floatingBounds[mode].get(display.id);
+    return remembered ? geometry.fit(remembered,area,mode) : geometry.defaultBounds(area,mode);
   }
   if (docked()) {
     const width = Math.min(area.width, Math.max(400, Math.min(480, Math.round(area.width * 0.28))));
@@ -498,6 +502,61 @@ function panelBounds(target, current = false) {
   }
   const height = Math.max(260, Math.min(settings.panelHeight, area.height - 40));
   return { x: area.x + 12, y: area.y + area.height - height - 12, width: Math.max(600, area.width - 24), height };
+}
+function rememberFloating() {
+  const mode=floatingMode();
+  if(!mode || !window || window.isDestroyed())return;
+  const bounds=window.getBounds();
+  const display=electron.screen.getDisplayMatching(bounds);
+  floatingBounds[mode].set(display.id,bounds);
+}
+function closeSettingsWindow(restore=true) {
+  if(!settingsWindow)return;
+  rememberFloating();
+  gesture=undefined;
+  settingsWindow=false;
+  if(restore && window.isVisible()){
+    const display=electron.screen.getAllDisplays().find(d=>d.id===settingsReturnDisplay);
+    window.setBounds(panelBounds(display,true));
+  }
+  settingsReturnDisplay=undefined;
+}
+function resetFloating() {
+  const hadSettings=settingsWindow;
+  if(settingsWindow){
+    closeSettingsWindow(false);
+    notify("settingsWindowClosed");
+  }
+  resetWorkspace(!hadSettings);
+  gesture=undefined;
+}
+function windowGesture(op,id,edge,point) {
+  const mode=floatingMode();
+  if(!mode || quick || !window.isVisible() || hiding || transferring || pasting)return false;
+  if(!Number.isSafeInteger(id))return false;
+  const validPoint=point && Number.isFinite(point.x) && Number.isFinite(point.y)
+    && Math.abs(point.x)<1e6 && Math.abs(point.y)<1e6;
+  if(op==="start"){
+    if(!geometry.edges.has(edge)||!validPoint)return false;
+    const bounds=window.getBounds();
+    const displays=electron.screen.getAllDisplays().map(d=>d.workArea);
+    const limit={width:Math.max(...displays.map(a=>a.x+a.width))-Math.min(...displays.map(a=>a.x)),
+      height:Math.max(...displays.map(a=>a.y+a.height))-Math.min(...displays.map(a=>a.y))};
+    gesture={id,mode,edge,point,bounds,limit};
+    return true;
+  }
+  if(!gesture || gesture.id!==id || gesture.mode!==mode)return false;
+  if(op==="move"||op==="end"){
+    if(validPoint){
+      let next=geometry.drag(gesture.bounds,gesture.edge,point.x-gesture.point.x,point.y-gesture.point.y,mode,gesture.limit);
+      if(gesture.edge==="move")next=geometry.reachable(next,electron.screen.getDisplayMatching(next).workArea);
+      const old=window.getBounds();
+      if(Object.keys(next).some(k=>old[k]!==next[k]))window.setBounds(next);
+    }
+    if(op==="end"){rememberFloating();gesture=undefined}
+    return true;
+  }
+  return false;
 }
 async function showPanel(search = false) {
   if (transferring) return;
@@ -520,7 +579,7 @@ async function showPanel(search = false) {
     const focused = window.isVisible() && window.isFocused();
     const target = focused ? null : await captureDestination();
     if (!focused) targetValid = !!target?.valid;
-    resetWorkspace();
+    resetFloating();
     returnToDock = search && docked() && window.isVisible();
     const modeChanged = quick !== search;
     quick = search;
@@ -544,8 +603,10 @@ async function showPanel(search = false) {
   }
 }
 // Expanded mode belongs to the visible session, never to saved docking preferences.
-function resetWorkspace(){
+function resetWorkspace(remember=true){
   if (!workspace) return;
+  if(remember && !settingsWindow)rememberFloating();
+  gesture=undefined;
   workspace=false;
   notify("workspace",false);
 }
@@ -822,7 +883,7 @@ async function applySettings(patch) {
   else await persist();
   settings = next;
   if ("expand" in patch || "excludedApps" in patch) updateExpansion();
-  if (patch.panelPosition !== undefined) { resetWorkspace(); window.setBounds(panelBounds(null, true)); }
+  if (patch.panelPosition !== undefined) { resetWorkspace(); if(!settingsWindow)window.setBounds(panelBounds(null, true)); }
   if ("edgeDelay" in patch || "panelPosition" in patch || "autoOcr" in patch)desktop?.configure();
   electron.nativeTheme.themeSource = nativeAppearance(settings.theme);
   notify(["frequent","retentionDays","maxBytes"].some(k=>k in patch)?"data":"prefs");
@@ -914,10 +975,26 @@ function setupIPC() {
       }
       case "checkUpdates": return checkUpdates(true);
       case "workspaceCounts": return store.call("workspaceCounts",args[0]===true);
+      case "windowGesture": return windowGesture(...args);
+      case "settingsWindow": {
+        if(typeof args[0]!=="boolean")return settingsWindow;
+        if(!args[0]){closeSettingsWindow();return false}
+        if(!window.isVisible() || quick || hiding || pasting || transferring)return settingsWindow;
+        if(!settingsWindow){
+          rememberFloating();
+          settingsReturnDisplay=electron.screen.getDisplayMatching(window.getBounds()).id;
+          gesture=undefined;
+          settingsWindow=true;
+          window.setBounds(panelBounds(null,true));
+        }
+        return settingsWindow;
+      }
       case "workspace": {
-        if(typeof args[0]!=="boolean" || !window.isVisible() || quick || pasting || hiding || transferring) return workspace;
+        if(typeof args[0]!=="boolean" || !window.isVisible() || quick || settingsWindow || pasting || hiding || transferring) return workspace;
         if(workspace!==args[0]){
           const previous=workspace;
+          rememberFloating();
+          gesture=undefined;
           workspace=args[0];
           try { window.setBounds(panelBounds(null,true)); }
           catch (e) { workspace=previous; throw e; }
@@ -1026,7 +1103,7 @@ function setupIPC() {
       case "hide":
         return hidePanel();
       case "resize": {
-        if (workspace || quick || docked()) return;
+        if (floatingMode() || quick || docked()) return;
         const height = Number(args[0]);
         if (!Number.isFinite(height)) throw new Error("高度无效");
         settings.panelHeight = Math.max(260, Math.min(height, 800));
@@ -1119,7 +1196,7 @@ async function run() {
     icon: iconPath,
     webPreferences: { preload: node_path.join(__dirname, "../preload/index.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
-  window.on("hide", resetWorkspace);
+  window.on("hide", resetFloating);
   window.on("hide", schedulePanelIdle);
   window.on("hide", semantic.cancel);
   window.on("show", wakePanel);
@@ -1144,7 +1221,7 @@ async function run() {
   });
   window.webContents.on("render-process-gone", () => shortcuts.cancelRecording());
   desktop=require("./desktop.js")({electron,store,window,assetRoot,helper:node_path.join(node_path.dirname(bridgePath),"Expand.exe"),
-    settings:()=>settings,blocked:()=>interacting&&window.isVisible()||transferring||showing||hiding||pasting||shortcuts.status().recording||(quick||workspace)&&window.isVisible(),
+    settings:()=>settings,blocked:()=>interacting&&window.isVisible()||transferring||showing||hiding||pasting||shortcuts.status().recording||(quick||floatingMode())&&window.isVisible(),
     showEdge:display=>{
       wakePanel();
       if(quick){quick=false;notify("mode","full")}
@@ -1164,7 +1241,11 @@ async function run() {
   }
   electron.nativeTheme.on("updated", () => notify("theme"));
   for (const event of ["display-metrics-changed","display-removed"]) electron.screen.on(event, () => {
-    if (window.isVisible()) window.setBounds(panelBounds(null, true));
+    if (window.isVisible()) {
+      gesture=undefined;
+      rememberFloating();
+      window.setBounds(panelBounds(null, true));
+    }
   });
   if (process.env.ELECTRON_RENDERER_URL && !electron.app.isPackaged) await window.loadURL(process.env.ELECTRON_RENDERER_URL);
   else {

@@ -2,9 +2,15 @@
 
 Windows 本地剪贴板与内容复用工具。用 `Ctrl + Alt + V` 浏览复制历史，用 `Ctrl + Alt + Space` 快速搜索。常用回复可以保存成带变量的模板，固定文本可以用缩写展开。
 
-**[下载 1.13.0 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/download/v1.13.0/Flow-Paste-1.13.0-Windows-x64-Setup.exe)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases/tag/v1.13.0) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
+**[下载最新版 · Windows x64](https://github.com/zhourongxuan8-a11y/flow-paste/releases/latest)** · [更新记录与校验值](https://github.com/zhourongxuan8-a11y/flow-paste/releases) · [构建说明](docs/build.md) · [程序架构](docs/architecture.md)
 
 安装包内含运行环境，无需单独安装 Node.js。当前版本未签名，可用发布页的 SHA-256 核对下载文件。安装完成后，程序可在系统托盘运行。
+
+## 1.13.1 窗口操作优化
+
+- 工作区面板可拖动顶部握柄或工具栏空白区移动，所有边缘及四角都可调整尺寸。
+- 设置页独立记忆窗口位置和大小；关闭后恢复原面板。本次运行中切换布局时保留工作区尺寸。
+- 小窗口自动调整设置导航和内容布局；底部与边缘停靠的快捷面板保持原有交互。
 
 ## 1.13.0 双布局与岩灰主题
 

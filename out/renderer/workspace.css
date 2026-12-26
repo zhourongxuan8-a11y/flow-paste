@@ -218,3 +218,58 @@
   .workspace .cards-track { animation:studio-in 195ms var(--ease) }
   @keyframes studio-in { from { opacity:.4; translate:var(--entry,6px) 0 } }
 }
+
+/* Floating workspace and settings: generous edge hit areas, no native frame. */
+.app.workspace .window-move-strip {
+  flex:0 0 24px; display:flex; align-items:center; justify-content:center;
+  cursor:move; touch-action:none; user-select:none;
+}
+.window-move-strip span { width:38px; height:4px; border-radius:5px; background:var(--line); transition:background .15s }
+.window-move-strip:hover span { background:var(--muted) }
+.app.workspace .toolbar { cursor:move; height:58px }
+.app.workspace .toolbar :is(button,input,select,label,a,.boards,.search-box,.studio-layout) { cursor:auto }
+.app.workspace .toolbar button { cursor:pointer }
+.app.workspace .toolbar input { cursor:text }
+.window-edge { position:absolute; z-index:100; touch-action:none; user-select:none }
+.window-edge-n,.window-edge-s { left:14px; right:14px; height:7px; cursor:ns-resize }
+.window-edge-n { top:0 }
+.window-edge-s { bottom:0 }
+.window-edge-e,.window-edge-w { top:14px; bottom:14px; width:7px; cursor:ew-resize }
+.window-edge-e { right:0 }
+.window-edge-w { left:0 }
+.window-edge-ne,.window-edge-se,.window-edge-sw,.window-edge-nw { width:15px; height:15px }
+.window-edge-ne { right:0; top:0; cursor:nesw-resize }
+.window-edge-nw { left:0; top:0; cursor:nwse-resize }
+.window-edge-se { right:0; bottom:0; cursor:nwse-resize }
+.window-edge-sw { left:0; bottom:0; cursor:nesw-resize }
+.window-gesturing { user-select:none }
+.window-gesturing .app,.window-gesturing .app * { animation:none !important; transition:none !important }
+.app.settings-window .resize-handle { display:none }
+.app.settings-window .modal-backdrop:has(.settings-modal) { padding:0; background:none; backdrop-filter:none; animation:none }
+.app.settings-window .settings-modal {
+  display:flex; flex-direction:column; width:100%; height:100%; max-height:100%;
+  border:0; border-radius:inherit; box-shadow:none; animation:none; overflow:hidden;
+}
+.app.settings-window .settings-window-title {
+  display:flex; align-items:center; flex:0 0 43px; padding:0 48px 0 20px;
+  background:var(--panel); border-bottom:1px solid var(--line);
+  font-size:14px; font-weight:600; cursor:move; touch-action:none; user-select:none;
+}
+.app.settings-window .settings-modal>.modal-close { top:6px; right:10px }
+.app.settings-window .settings-layout { flex:1; min-height:0; height:auto }
+.app.settings-window .settings-content { min-width:0; min-height:0; padding:22px clamp(16px,3vw,38px); overflow:auto }
+.app.settings-window .settings-layout aside { overflow:auto; scrollbar-width:thin }
+.app.settings-window .settings-content .setting-row>div:first-child { min-width:0; overflow-wrap:anywhere }
+.app.settings-window .settings-content .setting-row { flex-wrap:wrap }
+.app.settings-window .settings-content .theme-options { grid-template-columns:repeat(auto-fit,minmax(105px,1fr)) }
+@media(max-width:730px){
+  .app.settings-window .settings-layout { flex-direction:column }
+  .app.settings-window .settings-layout aside {
+    width:100%; flex-direction:row; padding:8px 12px; gap:4px;
+    border-right:0; border-bottom:1px solid var(--line); overflow-x:auto;
+  }
+  .app.settings-window .settings-layout aside>button { flex:none; margin:0; padding:8px 10px; white-space:nowrap }
+  .app.settings-window .settings-logo,.app.settings-window .settings-about { display:none }
+  .app.workspace .toolbar { height:54px }
+  .app.workspace .cards-scroll { margin-inline:0 }
+}

@@ -1,0 +1,114 @@
+name: Flow Paste 1.13.1 Windows verification and release
+
+# One-shot publication for this version; unrelated future pushes do not publish.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.13.1.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flow-paste-1.13.1-release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify source and renderer
+        shell: pwsh
+        run: |
+          if ((Get-Content package.json -Raw | ConvertFrom-Json).version -ne '1.13.1') { throw 'Unexpected version' }
+          New-Item -ItemType Directory -Path work -Force | Out-Null
+          node scripts/release-guard.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Release guard failed' }
+          node scripts/test-window.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Window geometry failed' }
+          node scripts/test-window-ui.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Window renderer failed' }
+          node scripts/test-edge.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Edge regression failed' }
+          node scripts/test-motion.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Motion regression failed' }
+          node scripts/test-updates.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Updates regression failed' }
+      - name: Prepare verified Windows runtime
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path work/base -Force | Out-Null
+          gh release download v1.13.0 --repo $env:GITHUB_REPOSITORY --pattern 'Flow-Paste-1.13.0-Windows-x64-Setup.exe' --dir work/base
+          if ($LASTEXITCODE -ne 0) { throw 'Base download failed' }
+          $base = 'work/base/Flow-Paste-1.13.0-Windows-x64-Setup.exe'
+          if ((Get-FileHash $base -Algorithm SHA256).Hash -ne '71959085ADAA428E50FF44ABFA7FD64A19E749064EF1A29D4ABF24AA8E71D165') { throw 'Base installer checksum mismatch' }
+          & 7z x $base '-owork/base-extracted' -y
+          if ($LASTEXITCODE -ne 0) { throw 'Base extraction failed' }
+          $archive = Get-ChildItem work/base-extracted -Recurse -Filter app-64.7z | Select-Object -First 1
+          if ($archive) {
+            & 7z x $archive.FullName '-owork/runtime' -y
+            if ($LASTEXITCODE -ne 0) { throw 'Runtime extraction failed' }
+          } else {
+            $runtimeExe = Get-ChildItem work/base-extracted -Recurse -Filter 'Flow Paste.exe' | Where-Object { Test-Path (Join-Path $_.DirectoryName 'resources/app.asar') } | Select-Object -First 1
+            if (-not $runtimeExe) { throw 'Base application archive missing' }
+            Copy-Item -LiteralPath $runtimeExe.DirectoryName -Destination work/runtime -Recurse
+          }
+          npm install --prefix work/semantic-tools --ignore-scripts --no-audit --no-fund onnxruntime-node@1.22.0 @agnai/sentencepiece-js@1.1.1 esbuild@0.25.10
+          if ($LASTEXITCODE -ne 0) { throw 'Semantic runtime dependencies failed' }
+          curl.exe -fsSL https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/LICENSE -o work/semantic-tools/ort-license.txt
+          if ($LASTEXITCODE -ne 0) { throw 'License download failed' }
+          curl.exe -fsSL https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/ThirdPartyNotices.txt -o work/semantic-tools/ort-notices.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Notices download failed' }
+          node scripts/repack.cjs work/runtime work/staged
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime packaging failed' }
+      - name: Native Electron workspace and settings self-test
+        shell: pwsh
+        run: |
+          $env:PASTE_TEST_OUTPUT = Join-Path $pwd 'work/window-desktop-test'
+          New-Item -ItemType Directory -Path $env:PASTE_TEST_OUTPUT -Force | Out-Null
+          $env:ELECTRON_ENABLE_LOGGING = '1'
+          $exe = (Resolve-Path 'work/staged/Flow Paste.exe').Path
+          $test = Start-Process -FilePath $exe -ArgumentList '--self-test','--workspace-only','--enable-logging=stderr' -PassThru -RedirectStandardOutput "$env:PASTE_TEST_OUTPUT/stdout.txt" -RedirectStandardError "$env:PASTE_TEST_OUTPUT/stderr.txt" -WindowStyle Hidden
+          if (-not $test.WaitForExit(240000)) { Stop-Process -Id $test.Id -Force; throw 'Desktop test timeout' }
+          Get-Content "$env:PASTE_TEST_OUTPUT/stderr.txt","$env:PASTE_TEST_OUTPUT/test-failure.txt","$env:PASTE_TEST_OUTPUT/passed.txt" -ErrorAction SilentlyContinue
+          if ($test.ExitCode -ne 0 -or -not (Test-Path "$env:PASTE_TEST_OUTPUT/passed.txt")) { throw 'Desktop test failed' }
+      - name: Save native test diagnostics
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-desktop-test
+          path: work/window-desktop-test
+          if-no-files-found: ignore
+      - name: Build Windows x64 installer
+        shell: pwsh
+        run: |
+          npm install --prefix work/tools --no-save --no-audit --no-fund rcedit@4.0.1 electron-builder@26.0.12
+          if ($LASTEXITCODE -ne 0) { throw 'Installer dependencies failed' }
+          & 'work/tools/node_modules/rcedit/bin/rcedit-x64.exe' 'work/staged/Flow Paste.exe' --set-file-version 1.13.1 --set-product-version 1.13.1 --set-version-string ProductName 'Flow Paste' --set-version-string FileDescription 'Flow Paste' --set-version-string OriginalFilename 'Flow Paste.exe' --set-version-string InternalName 'Flow Paste'
+          if ($LASTEXITCODE -ne 0) { throw 'Version resource failed' }
+          $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+          $runtime = (Resolve-Path 'work/staged').Path
+          & 'work/tools/node_modules/.bin/electron-builder.cmd' --projectDir installer --win nsis --x64 --prepackaged $runtime --publish never
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          Get-FileHash 'release/Flow-Paste-1.13.1-Windows-x64-Setup.exe' -Algorithm SHA256
+      - name: Save tested installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flow-Paste-1.13.1-Windows-x64
+          path: release/Flow-Paste-1.13.1-Windows-x64-Setup.exe
+      - name: Publish tested installer
+        shell: pwsh
+        run: |
+          $asset = 'release/Flow-Paste-1.13.1-Windows-x64-Setup.exe'
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash
+          $notes = "## Window interaction improvement`n- Drag the workspace or settings window by its title area.`n- Resize using all edges and corners, with responsive layouts and separate session geometry.`n- Retain the quick panel and dock behavior.`n- SHA-256: $hash"
+          gh release create v1.13.1 $asset --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'Flow Paste 1.13.1' --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

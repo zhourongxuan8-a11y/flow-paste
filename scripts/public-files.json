@@ -1,4 +1,5 @@
 {
+  ".github/workflows/release-1.13.1.yml": true,
   ".gitignore": true,
   "README.md": true,
   "docs/architecture.md": true,
@@ -23,6 +24,7 @@
   "out/main/semantic-worker.js": true,
   "out/main/semantic.js": true,
   "out/main/updates.js": true,
+  "out/main/window-geometry.js": true,
   "out/preload/index.js": true,
   "out/renderer/assets/index-B51oyNFY.js": true,
   "out/renderer/assets/index-CnvNEdmX.css": true,
@@ -39,9 +41,9 @@
   "out/renderer/semantic.js": true,
   "out/renderer/themes.css": true,
   "out/renderer/themes.js": true,
+  "out/renderer/tools.js": true,
   "out/renderer/workspace.css": true,
   "out/renderer/workspace.js": true,
-  "out/renderer/tools.js": true,
   "package.json": true,
   "resources/Expand.exe": "bd17ea5e2af4a62c6ffad03a5b6322ade0dab5efb53653e68b9d1cf1ff938924",
   "resources/PasteBridge.exe": "bea908cb4381a0c775ad8fe410bc37029a7f84924b5fb30e1162aa218477355b",
@@ -58,5 +60,7 @@
   "scripts/test-library.cjs": true,
   "scripts/test-motion.mjs": true,
   "scripts/test-semantic.cjs": true,
-  "scripts/test-updates.cjs": true
+  "scripts/test-updates.cjs": true,
+  "scripts/test-window-ui.cjs": true,
+  "scripts/test-window.cjs": true
 }

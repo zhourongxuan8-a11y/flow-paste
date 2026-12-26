@@ -114,5 +114,61 @@ export function createWorkspace(React,api,label){
       h("rect",{x:9,y:8,width:21,height:23,rx:6}),
       h("path",{d:"M15 15H25M15 20H22M15 25H19",stroke:"var(--panel)",strokeWidth:2.3,strokeLinecap:"round"}));
   }
-  return {Layout,Views,Filters,Preview,button,badge,site,brand};
+  // Custom pointer capture works with transparent, frameless BrowserWindows.
+  // Screen coordinates stay stable even as the window follows the pointer.
+  let gestureId=Date.now();
+  let stopGesture;
+  function startGesture(event,edge){
+    if(event.button!==0 || !event.isPrimary || !api.windowGesture)return;
+    event.preventDefault();event.stopPropagation();
+    stopGesture?.();
+    const target=event.currentTarget, pointer=event.pointerId, id=++gestureId;
+    const point=e=>({x:e.screenX,y:e.screenY});
+    let latest=point(event), frame=0, active=true;
+    const send=(op,p)=>api.windowGesture(op,id,edge,p).catch(()=>{});
+    function move(e){
+      if(e.pointerId!==pointer)return;
+      latest=point(e);
+      if(!frame)frame=requestAnimationFrame(()=>{frame=0;send("move",latest)});
+    }
+    function finish(e){
+      if(e && e.pointerId!==pointer)return;
+      if(!active)return;
+      active=false;
+      if(frame)cancelAnimationFrame(frame);
+      if(e?.type==="pointerup")latest=point(e);
+      send("end",latest);
+      target.removeEventListener("pointermove",move);
+      target.removeEventListener("pointerup",finish);
+      target.removeEventListener("pointercancel",finish);
+      target.removeEventListener("lostpointercapture",finish);
+      window.removeEventListener("blur",stop);
+      if(target.hasPointerCapture(pointer))target.releasePointerCapture(pointer);
+      document.documentElement.classList.remove("window-gesturing");
+      if(stopGesture===stop)stopGesture=undefined;
+    }
+    const stop=()=>finish();
+    stopGesture=stop;
+    try{target.setPointerCapture(pointer)}catch{stopGesture=undefined;return}
+    target.addEventListener("pointermove",move);
+    target.addEventListener("pointerup",finish);
+    target.addEventListener("pointercancel",finish);
+    target.addEventListener("lostpointercapture",finish);
+    window.addEventListener("blur",stop);
+    document.documentElement.classList.add("window-gesturing");
+    send("start",latest);
+  }
+  function moveWindow(e){startGesture(e,"move")}
+  function toolbarMove(e) {
+    if(e.target.closest("button,input,select,textarea,a,label,.boards,.search-box,.studio-layout,[role=button]"))return;
+    moveWindow(e);
+  }
+  function WindowEdges(){
+    return h(React.Fragment,null,["n","ne","e","se","s","sw","w","nw"].map(edge=>
+      h("div",{key:edge,className:"window-edge window-edge-"+edge,"data-window-edge":edge,"aria-hidden":true,onPointerDown:e=>startGesture(e,edge)})));
+  }
+  function MoveStrip(){
+    return h("div",{className:"window-move-strip",title:"拖动移动窗口",onPointerDown:moveWindow,"aria-hidden":true},h("span"));
+  }
+  return {Layout,Views,Filters,Preview,button,badge,site,brand,WindowEdges,MoveStrip,moveWindow,toolbarMove};
 }

@@ -71,3 +71,9 @@
 !/out/renderer/workspace.js
 !/out/renderer/workspace.css
 !/scripts/test-library.cjs
+!/out/main/window-geometry.js
+!/scripts/test-window.cjs
+!/scripts/test-window-ui.cjs
+!/.github/
+!/.github/workflows/
+!/.github/workflows/release-1.13.1.yml

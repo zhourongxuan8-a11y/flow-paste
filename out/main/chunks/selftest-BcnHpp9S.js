@@ -73,7 +73,56 @@ async function selfTest(c) {
     assert.ok(c.window.getBounds().height>bounds.height);
     assert.equal(await selected(),selectedId);
     await until(()=>run("document.querySelector('.studio-sources')?.children.length>=4"));
-    c.window.setResizable(true);
+    // Exercise the actual renderer pointer handlers and main-process IPC.
+    assert.equal(c.window.isResizable(),false);
+    async function dragWindow(selector,dx,dy,expected){
+      await wait(150);
+      const before=c.window.getBounds();
+      const pos=await run("(()=>{let r=document.querySelector("+JSON.stringify(selector)+").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()");
+      const wc=c.window.webContents;
+      wc.sendInputEvent({type:"mouseDown",x:pos.x,y:pos.y,button:"left",clickCount:1});
+      await wait(100);
+      wc.sendInputEvent({type:"mouseMove",x:pos.x+dx,y:pos.y+dy,button:"left",modifiers:["leftButtonDown"]});
+      await until(()=>Object.entries(expected).every(([key,value])=>c.window.getBounds()[key]===value),2500);
+      const after=c.window.getBounds();
+      wc.sendInputEvent({type:"mouseUp",x:pos.x+dx+before.x-after.x,y:pos.y+dy+before.y-after.y,button:"left",clickCount:1});
+      await wait(100);
+      assert.deepEqual(c.window.getBounds(),after);
+    }
+    const area=electron.screen.getDisplayMatching(c.window.getBounds()).workArea;
+    const initial={x:area.x+30,y:area.y+30,width:Math.min(1000,area.width-100),height:Math.min(700,area.height-100)};
+    c.window.setBounds(initial);
+    await dragWindow(".window-move-strip",35,25,{x:initial.x+35,y:initial.y+25});
+    const moved=c.window.getBounds();
+    await dragWindow("[data-window-edge=se]",-80,-60,{width:moved.width-80,height:moved.height-60});
+    const resized=c.window.getBounds();
+    await dragWindow("[data-window-edge=nw]",25,30,{x:resized.x+25,y:resized.y+30,width:resized.width-25,height:resized.height-30});
+    const remembered=c.window.getBounds();
+    await click(".studio-layout button:first-child");
+    await until(()=>run("!document.querySelector('.workspace')"));
+    assert.deepEqual(c.window.getBounds(),bounds);
+    await click(".studio-layout button:last-child");
+    await ready(".workspace");
+    assert.deepEqual(c.window.getBounds(),remembered);
+    assert.equal(await selected(),selectedId);
+    await click(".palette-control");
+    await ready(".settings-window-title");
+    const expectedSettings=require("../window-geometry.js").defaultBounds(area,"settings");
+    await until(()=>Object.entries(expectedSettings).every(([key,value])=>c.window.getBounds()[key]===value));
+    const settingsStart=c.window.getBounds();
+    await dragWindow(".settings-window-title",20,15,{x:settingsStart.x+20,y:settingsStart.y+15});
+    const settingsMoved=c.window.getBounds();
+    await dragWindow("[data-window-edge=se]",-100,-80,{width:settingsMoved.width-100,height:settingsMoved.height-80});
+    const settingsSize=c.window.getBounds();
+    assert.ok(await run("document.querySelector('.settings-content').scrollWidth<=document.querySelector('.settings-content').clientWidth+2"));
+    await click(".settings-modal .modal-close");
+    await until(()=>run("!document.querySelector('.settings-window')"));
+    assert.deepEqual(c.window.getBounds(),remembered);
+    await click(".palette-control");
+    await ready(".settings-window-title");
+    assert.deepEqual(c.window.getBounds(),settingsSize);
+    await click(".settings-modal .modal-close");
+    await until(()=>run("!document.querySelector('.settings-window')"));
     for(const [width,height] of [[1440,900],[1280,800],[1024,720],[950,690]]){
       c.window.setBounds({x:10,y:15,width,height});
       await shot("workspace-"+width);
@@ -171,7 +220,7 @@ async function selfTest(c) {
     await click(".studio-layout button:first-child");
     await ready(".docked");
     assert.deepEqual(c.window.getBounds(),dock);
-    node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"passed.txt"),"PASS workspace, filters, paging, sorting, themes and dock restore");
+    node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"passed.txt"),"PASS workspace pointer move and resize, settings geometry, filters, paging, sorting, themes and dock restore");
     return;
   }
   if(process.argv.includes("--journey-only")){

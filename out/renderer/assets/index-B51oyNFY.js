@@ -300,6 +300,7 @@ function Vy() {
             rl.flushSync(()=>setExpanded(!!S.message));
             if(!document.hidden)Motion.layoutChange(q.current,!!S.message);
           }
+          if (S.kind === "settingsWindowClosed") pt(null);
           if (S.kind === "prefs") Vl();
           if (S.kind === "usage" && !quickRef.current && ["recent","frequent"].includes(ya().usage))xl();
           if (S.kind === "memo") {
@@ -396,6 +397,9 @@ function Vy() {
       if(m && tags.some(t=>!m.tagGroups.some(b=>b.name===t)))
         setTags(old=>old.filter(t=>m.tagGroups.some(b=>b.name===t)));
     }, [m, tags]);
+  O.useLayoutEffect(()=>{
+    if (Yt.settingsWindow) Yt.settingsWindow(it === "settings").catch(()=>{});
+  },[it]);
   O.useLayoutEffect(()=>{
     const el=R.current;
     if(!el)return;
@@ -973,7 +977,7 @@ function Vy() {
   }
   return f.jsxs("main", {
     ref: q,
-    className: `app view-${browseMode} ${expanded ? "workspace" : dock ? "docked" : Pl ? "compact" : ""} ${(m?.settings.hiddenParts || []).map((part) => "hide-" + part).join(" ")}`,
+    className: `app view-${browseMode} ${expanded ? "workspace" : dock && Pt !== "settings" ? "docked" : Pl ? "compact" : ""} ${Pt === "settings" ? "settings-window" : ""} ${(m?.settings.hiddenParts || []).map((part) => "hide-" + part).join(" ")}`,
     onPointerDown: () => {
       yl();
       Jt(false);
@@ -986,6 +990,8 @@ function Vy() {
     },
     children: [
       overlay,
+      (expanded || Pt === "settings") && f.jsx(Studio.WindowEdges, {}),
+      expanded && Pt !== "settings" && f.jsx(Studio.MoveStrip, {}),
       peek && !tool && !it && !Xt && !rt && f.jsx(More.Pop, { preview }, peek.clip.id),
       f.jsx("div", {
         className: "resize-handle",
@@ -995,6 +1001,7 @@ function Vy() {
       }),
       f.jsxs("header", {
         className: "toolbar",
+        onPointerDown: expanded && Pt !== "settings" ? Studio.toolbarMove : undefined,
         children: [
           f.jsxs("div", {
             className: "brand",
@@ -1734,6 +1741,7 @@ function Vy() {
                 onClick: () => pt(null),
                 children: f.jsx(Cn, { size: 18 }),
               }),
+              Pt === "settings" && f.jsx("header",{className:"settings-window-title",onPointerDown:Studio.moveWindow,title:"拖动移动窗口",children:"设置"}),
               Pt === "settings" &&
                 m &&
                 f.jsx(Ky, {
@@ -2054,7 +2062,7 @@ function Ky({ state: m, save: M, clear: p, initial }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.13.0", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.13.1", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -2134,7 +2142,7 @@ function Ky({ state: m, save: M, clear: p, initial }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.13.0"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.13.1"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]
