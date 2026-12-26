@@ -63,9 +63,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PASTE_TEST_OUTPUT = (Resolve-Path work/qa).Path
-          $app = Start-Process -FilePath (Resolve-Path 'work/checked/Flow Paste.exe').Path -ArgumentList '--self-test','--journey-only' -PassThru -WindowStyle Hidden
+          $app = Start-Process -FilePath (Resolve-Path 'work/checked/Flow Paste.exe').Path -ArgumentList '--self-test','--journey-only','--disable-gpu','--disable-renderer-backgrounding','--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--enable-logging=file',"--log-file=$env:PASTE_TEST_OUTPUT/electron.log" -PassThru -WindowStyle Hidden
           if (!$app.WaitForExit(120000)) { $app.Kill($true); throw 'Desktop timeout' }
-          Get-ChildItem work/qa/*.txt | Get-Content
+          Get-ChildItem work/qa/*.txt,work/work/*failure.txt | Get-Content
+          if (Test-Path work/qa/electron.log) { Get-Content work/qa/electron.log -Tail 20 }
           if ($app.ExitCode -ne 0) { throw "Desktop exit $($app.ExitCode)" }
           $results = @(Get-Content work/qa/journey.txt | ForEach-Object { $_ | ConvertFrom-Json })
           if ($results.Count -lt 18 -or @($results | Where-Object { $_.actual -cne $_.expected }).Count) { throw 'Desktop checks failed' }
