@@ -8,7 +8,8 @@ const settings={...${JSON.stringify(defaults)},theme:"stone",panelPosition:"bott
 const rows=Array.from({length:36},(_,i)=>({id:"clip-"+i,title:"Example "+i,text:"Clipboard example "+i,type:i%4===0?"link":"text",source:"Chrome",copiedAt:Date.now()-i*1000,bytes:48,boardIds:[],tags:[],saved:false}));
 window.qa={events,emit};
 window.paste={
-  state:async()=>({settings,stats:{bytes:8000,count:rows.length,sources:["Chrome"],tags:[]},tagGroups:[],shortcut:{registered:true},quickRegistered:true,bridgeReady:true}),
+  state:async()=>({settings,stats:{bytes:8000,count:rows.length,sources:["Chrome"],tags:["工作"]},tagGroups:[{id:1,name:"工作"}],shortcut:{registered:true},quickRegistered:true,bridgeReady:true}),
+  tagCounts:async()=>({"工作":1}),
   query:async q=>({items:rows.slice(q.offset||0,(q.offset||0)+q.limit),total:rows.length}),
   workspace:async expanded=>{emit("workspace",expanded);return expanded},
   workspaceCounts:async()=>[{source:"Chrome",type:"text",count:36}],
@@ -48,6 +49,49 @@ async function main(){
  async function until(expression){for(let i=0;i<80;i++){if(await run(expression))return;await delay(50)}throw Error('Timed out: '+expression)}
  async function viewport(width,height){await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await delay(180)}
  async function click(selector){await run('document.querySelector('+JSON.stringify(selector)+').click()');await delay(300)}
+ async function key(key){
+   for(const type of ["rawKeyDown","keyUp"])await call("Input.dispatchKeyEvent",{type,key});
+ }
+ async function checkMenus(){
+   await viewport(1100,360);
+   await click(".studio-more");
+   assert.ok(await run('document.querySelector(".studio-more").ariaExpanded==="true"'));
+   assert.ok(await run('[...document.querySelectorAll(".context-menu button")].every(b=>b.querySelector("svg")&&b.scrollWidth<=b.clientWidth)'));
+   await key("ArrowDown");
+   await until('document.activeElement===document.querySelector(".context-menu button")');
+   await key("ArrowUp");
+   await until('document.activeElement.matches(".context-menu .danger")');
+   await key("Escape");
+   await until('!document.querySelector(".context-menu") && document.activeElement.matches(".studio-more")');
+   await click(".studio-more");
+   await run('[...document.querySelectorAll(".context-menu button")].find(b=>b.textContent.startsWith("预览与编辑")).click()');
+   await until('!!document.querySelector(".preview-modal .primary-button")');
+   await delay(300);
+   assert.ok(await run(`[...document.querySelectorAll(".preview-modal .dialog-actions button")].every(b=>{
+     const r=b.getBoundingClientRect();
+     return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+   })`),"preview actions must remain clickable in the short panel");
+   assert.ok(await run('document.querySelector(".preview-modal .tag-box").getBoundingClientRect().bottom<=document.querySelector(".preview-modal .dialog-actions").getBoundingClientRect().top'));
+   await click(".preview-modal .modal-close");
+   await click(".filter-trigger");
+   await until('document.activeElement.matches(".filter-popover select")');
+   await key("Escape");
+   await until('!document.querySelector(".filter-popover") && document.activeElement.matches(".filter-trigger")');
+   await click(".add-board");
+   assert.equal(await run('document.querySelectorAll(".new-item").length'),3);
+   await click(".new-item:nth-of-type(2)");
+   await click(".field-stack>.text-button");
+   assert.equal(await run('document.querySelectorAll(".field-row").length'),2);
+   await click(".tool-dialog .modal-close");
+   await click(".nav-item:last-child button");
+   await click(".tag-filter");
+   await click(".tree-more");
+   await click(".tree-options button:first-child");
+   await until('document.querySelector(".form-label input")?.value==="工作/"');
+   await click(".modal-close");
+   await click(".history-tab");
+   console.log("PASS action menu keyboard navigation, preview footer, filter focus, nested create and tag actions");
+ }
  async function drag(selector,dx,dy){
    const pos=await run('(()=>{const r=document.querySelector('+JSON.stringify(selector)+').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
    await run('qa.events.length=0');
@@ -67,6 +111,8 @@ async function main(){
   await viewport(1000,720);
   await call('Page.navigate',{url:'http://127.0.0.1:'+server.address().port});
   await until('!!document.querySelector("article")');
+  await checkMenus();
+  await viewport(1000,720);
   await click('.studio-layout button:last-child');
   await until('!!document.querySelector(".workspace")');
   assert.equal(await drag('.window-move-strip',70,35),'move');

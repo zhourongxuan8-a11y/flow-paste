@@ -8,6 +8,14 @@ const paths={
   image:"M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3M3 17l5-5 4 4 5-6 4 4M9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0",
   code:"m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
   more:"M5 12h.1m6.9 0h.1m6.9 0h.1",
+  phrase:"M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h5",
+  profile:"M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M10 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0M5 16q3-5 6 0m3-6h5m-5 4h3",
+  pin:"M15 3l6 6-3 1-4 5v4l-9-9h4l5-4zM9.5 14.5 3 21",
+  float:"M10 5H5q-2 0-2 2v12q0 2 2 2h12q2 0 2-2v-5M13 3h8v8h-8z",
+  note:"M5 3h14q2 0 2 2v9l-7 7H5q-2 0-2-2V5q0-2 2-2M14 21v-7h7M7 8h10M7 12h4",
+  star:"m12 2 3 6.5 7 .9-5.2 5 .9 7-5.7-3.3-5.7 3.3.9-7L2 9.4l7-.9z",
+  merge:"M4 4v3q0 3 4 4l4 1v9m8-17v3q0 3-4 4l-4 1m-4 5 4 4 4-4",
+  scan:"M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 8h8m-4 0v8m-2 0h4",
   cards:"M5 3h3q2 0 2 2v3q0 2-2 2H5q-2 0-2-2V5q0-2 2-2m11 0h3q2 0 2 2v3q0 2-2 2h-3q-2 0-2-2V5q0-2 2-2M5 14h3q2 0 2 2v3q0 2-2 2H5q-2 0-2-2v-3q0-2 2-2m11 0h3q2 0 2 2v3q0 2-2 2h-3q-2 0-2-2v-3q0-2 2-2",
   compact:"M3 5h4v5H3zM3 14h4v5H3zM11 5h10M11 9h6m-6 5h10m-10 4h6",
   list:"M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2",
@@ -43,6 +51,18 @@ export function createWorkspace(React,api,label){
     return h("span",{className:"studio-letter","aria-hidden":true,style:{background:colors[(name.charCodeAt(0)||0)%colors.length]}},Array.from(name)[0]?.toUpperCase()||"·");
   }
   const button=(id,title,onClick,cls="",pressed,caption)=>h("button",{key:id,type:"button",className:"studio-button "+cls,onDoubleClick:e=>e.stopPropagation(),title,"aria-label":title,"aria-pressed":pressed,onClick},icon(id),caption&&h("span",null,caption));
+  function newItem(id,label,onClick){
+    return h("button",{type:"button",className:"new-item","aria-haspopup":"dialog",onClick},
+      icon(id,19),label,icon("next",15));
+  }
+  function moreButton(expanded,onClick){
+    return h("button",{type:"button",className:"studio-button studio-more",title:"更多操作",
+      "aria-label":"更多操作","aria-expanded":expanded,onClick,onDoubleClick:e=>e.stopPropagation()},icon("more"));
+  }
+  function menuItem(mark,label,onClick,shortcut,props){
+    return h("button",{type:"button",onClick,...props},
+      typeof mark==="string"?icon(mark):h(mark,{size:16}),label,shortcut&&h("kbd",null,shortcut));
+  }
   function Layout({expanded,change}){
     return h("nav",{className:"studio-layout","aria-label":"面板布局"},
       button("panel","快捷面板 · Alt+1",()=>change(false),"",!expanded,"快捷面板"),
@@ -170,5 +190,5 @@ export function createWorkspace(React,api,label){
   function MoveStrip(){
     return h("div",{className:"window-move-strip",title:"拖动移动窗口",onPointerDown:moveWindow,"aria-hidden":true},h("span"));
   }
-  return {Layout,Views,Filters,Preview,button,badge,site,brand,WindowEdges,MoveStrip,moveWindow,toolbarMove};
+  return {Layout,Views,Filters,Preview,button,moreButton,newItem,menuItem,icon,badge,site,brand,WindowEdges,MoveStrip,moveWindow,toolbarMove};
 }

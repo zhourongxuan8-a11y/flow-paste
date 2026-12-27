@@ -28,11 +28,14 @@ export function groups(React, api) {
     tag:"M4 3h8l9 9a2 2 0 0 1 0 3l-6 6a2 2 0 0 1-3 0l-9-9V4a1 1 0 0 1 1-1Zm4 4a1 1 0 1 0 0 2 1 1 0 1 0 0-2Z",
     down:"m6 9 6 6 6-6", check:"m5 12 4 4L19 6", plus:"M5 12h14M12 5v14",
     search:"M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
-    all:"M4 6h16M4 12h16M4 18h16", empty:"M4 12h16"
+    all:"M4 6h16M4 12h16M4 18h16", empty:"M4 12h16",
+    more:"M5 12h.1m6.9 0h.1m6.9 0h.1",
+    edit:"M4 16 16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4",
+    remove:"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"
   };
   function Icon({name,size=16}){
     return h("svg",{width:size,height:size,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",
-      strokeWidth:name==="down"?2:1.75,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true},
+      strokeWidth:name==="more"?3:name==="down"?2:1.75,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true},
       h("path",{d:icons[name]}));
   }
   function PathPreview({value}){
@@ -103,6 +106,7 @@ export function groups(React, api) {
       setMenu(null);
     },[search]);
     effect(()=>{listRef.current.querySelector(".chosen")?.scrollIntoView({block:"nearest"})},[]);
+    effect(()=>{if(menu)listRef.current.querySelector(".tree-options")?.scrollIntoView({block:"nearest"})},[menu]);
     const children=new Map(), term=path(search).toLowerCase().replace(/^[#＃]/,"");
     const paths=new Set(items.map(b=>b.name));
     for(const b of items) {
@@ -133,11 +137,11 @@ export function groups(React, api) {
             btn(h(React.Fragment,null,h("b",null,"#"),
               h("span",null,term || !level?name:name.split("/").at(-1)),
               h("small",null,(selected.includes(name)?"✓ ":"")+b.count)),select,"tree-name",{title:name,"aria-pressed":selected.includes(name)}),
-            edit && btn("···",()=>setMenu(managing?null:name),"tree-more",{"aria-label":"管理"+name,"aria-expanded":managing})),
-          managing && edit && h("div",{className:"tree-options"},
-            btn("＋ 下级",()=>edit({scope,prefix:name+"/",color:b.color})),
-            btn("改名 / 移动",()=>edit({...b,from:name})),
-            btn("移除",()=>edit({...b,from:name,deleting:true}),"danger")),
+            edit && btn(h(Icon,{name:"more"}),()=>setMenu(managing?null:name),"tree-more",{"aria-label":"管理"+name,"aria-expanded":managing})),
+          managing && edit && h("div",{className:"tree-options",role:"group","aria-label":"管理"+name},
+            btn(h(React.Fragment,null,h(Icon,{name:"plus",size:14}),"下级"),()=>edit({scope,prefix:name+"/",color:b.color})),
+            btn(h(React.Fragment,null,h(Icon,{name:"edit",size:14}),"改名 / 移动"),()=>edit({...b,from:name})),
+            btn(h(React.Fragment,null,h(Icon,{name:"remove",size:14}),"移除"),()=>edit({...b,from:name,deleting:true}),"danger")),
           open && branch && !term && walk(name,level+1));
       });
     }

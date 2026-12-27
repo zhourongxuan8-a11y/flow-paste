@@ -244,13 +244,13 @@ export function createTools(React, api) {
           ["无", ""],
           ["自定义", "custom"],
         ].map(([name, k]) =>
-          button(name, () => setSep(k), sep === k ? "chip active" : "chip", { key: name }),
+          button(name, () => setSep(k), sep === k ? "chip active" : "chip", { key: name, "aria-pressed":sep===k }),
         ),
       ),
       sep === "custom" && field("分隔符", custom, setCustom, { autoFocus: true }),
       h(
         "select",
-        { value: order, onChange: (e) => setOrder(e.target.value) },
+        { value: order, "aria-label":"合并顺序", onChange: (e) => setOrder(e.target.value) },
         h("option", { value: "selected" }, "按选中顺序"),
         h("option", { value: "old" }, "最早复制在前"),
         h("option", { value: "new" }, "最近复制在前"),

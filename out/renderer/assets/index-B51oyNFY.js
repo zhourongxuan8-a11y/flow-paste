@@ -545,6 +545,7 @@ function Vy() {
   O.useEffect(() => {
     const S = (_) => {
       if (_.isComposing || ot.current || _.keyCode === 229) return;
+      if (_.target.closest?.("select:open")) return;
       if(!tool&&!it&&!quickMode&&_.altKey&&!_.ctrlKey&&["1","2"].includes(_.key)){
         _.preventDefault();changeLayout(_.key==="2");return;
       }
@@ -553,6 +554,30 @@ function Vy() {
         return;
       }
       if (quickMode) return;
+      if (rt && !it && !Xt && _.key === "Escape") {
+        _.preventDefault();
+        Jt(false);
+        q.current?.querySelector(".filter-trigger")?.focus({ preventScroll: true });
+        return;
+      }
+      if (Xt && !it && !_.ctrlKey && !_.altKey && !_.metaKey) {
+        if (_.key === "Escape") {
+          _.preventDefault();
+          Ut(null);
+          (Xt.trigger?.isConnected ? Xt.trigger : H.current)?.focus({ preventScroll: true });
+          return;
+        }
+        if (["ArrowDown", "ArrowUp", "Home", "End", "Tab"].includes(_.key)) {
+          _.preventDefault();
+          const items = [...(clipMenu.ref.current?.querySelectorAll("button:enabled") || [])];
+          const i = items.indexOf(_.target);
+          const back = _.key === "ArrowUp" || (_.key === "Tab" && _.shiftKey);
+          const next = _.key === "Home" ? 0 : _.key === "End" ? -1 :
+            back ? Math.max(0, i) - 1 : (i + 1) % items.length;
+          items.at(next)?.focus();
+          return;
+        }
+      }
       if(_.ctrlKey && _.key.toLowerCase()==="c" && window.getSelection()?.toString() &&
         window.getSelection()?.anchorNode?.parentElement?.closest(".studio-detail"))return;
       pendingEnter.current=null;
@@ -617,7 +642,7 @@ function Vy() {
       }
       if (_.key === "Escape") {
         _.preventDefault(),
-          Xt || j ? (Ut(null), L(null)) : it ? pt(null) : rt ? Jt(!1) : $.length>1 ? Qe(Wt) : Y ? P("") : Yt.hide();
+          Xt || j ? (Ut(null), L(null)) : it ? pt(null) : $.length>1 ? Qe(Wt) : Y ? P("") : Yt.hide();
         return;
       }
       if (it) return;
@@ -852,7 +877,7 @@ function Vy() {
   }, [tool, it, quickMode]);
   const toolState = Ks(tool),
     clipMenu = Ks(Xt);
-  const shownTool = toolState.value;
+  const shownTool = toolState.value, menuClip = clipMenu.value?.clip;
   const overlay =
     shownTool &&
     m &&
@@ -900,24 +925,12 @@ function Vy() {
               className: "tool-form",
               children: [
                 f.jsx("h2", { children: "新建" }),
-                f.jsx("button", {
-                  className: "new-item",
-                  onClick: () => openTool({ view: "edit", kind: "phrase" }),
-                  children: "文本或图文模板",
-                }),
-                f.jsx("button", {
-                  className: "new-item",
-                  onClick: () => openTool({ view: "edit", kind: "profile" }),
-                  children: "资料卡",
-                }),
-                f.jsx("button", {
-                  className: "new-item",
-                  onClick: () => {
-                    closeTool();
-                    dl({scope:"tag"});
-                    pt("board");
-                  },
-                  children: "标签",
+                Studio.newItem("phrase", "文本或图文模板", () => openTool({ view: "edit", kind: "phrase" })),
+                Studio.newItem("profile", "资料卡", () => openTool({ view: "edit", kind: "profile" })),
+                Studio.newItem("tag", "标签", () => {
+                  closeTool();
+                  dl({scope:"tag"});
+                  pt("board");
                 }),
               ],
             }),
@@ -1041,6 +1054,7 @@ function Vy() {
           }),
           f.jsx("button", {
             className: "icon-button add-board",
+            "aria-haspopup": "dialog",
             title: "新建模板、资料卡或标签 · Ctrl+N",
             "aria-label": "新建",
             onClick: () => openTool({ view: "new" }),
@@ -1076,8 +1090,10 @@ function Vy() {
             ],
           }),
           f.jsxs("button", {
-            className: `icon-button ${rt ? "pressed" : ""}`,
+            className: `icon-button filter-trigger ${rt ? "pressed" : ""}`,
             title: "筛选",
+            "aria-expanded": rt,
+            "aria-controls": rt ? "history-filters" : undefined,
             "aria-label": "筛选",
             onPointerDown: (e) => {
               e.stopPropagation();
@@ -1133,6 +1149,7 @@ function Vy() {
       ma.value &&
         f.jsxs("div", {
           ref: ma.ref, inert: ma.exiting,
+          id: "history-filters", role: "group", "aria-label": "筛选历史",
           className: `filter-popover popover ${ma.exiting ? "exiting" : ""}`,
           onPointerDown: (S) => S.stopPropagation(),
           children: [
@@ -1142,6 +1159,7 @@ function Vy() {
                 "筛选历史",
                 f.jsx("button", {
                   className: "bare",
+                  "aria-label": "关闭筛选",
                   onClick: () => Jt(!1),
                   children: f.jsx(Cn, { size: 15 }),
                 }),
@@ -1151,6 +1169,7 @@ function Vy() {
               children: [
                 "自动分类",
                 f.jsxs("select", {
+                  autoFocus: true,
                   value: category,
                   onChange: (S) => setCategory(S.target.value),
                   children: [
@@ -1210,7 +1229,7 @@ function Vy() {
               onClick: () => {
                 E(""), et(""), At(0), setTags([]), setUsage(""), setCategory("");
               },
-              children: "重置筛选",
+              children: [Studio.icon("reset", 14), "重置筛选"],
             }),
           ],
         }),
@@ -1344,7 +1363,7 @@ function Vy() {
                       onContextMenu: (Lt) => {
                         Lt.preventDefault(),
                           Rt || (selectionAnchor.current=S.id,Ct([S.id]), vl(J)),
-                          Ut({ x: Lt.clientX, y: Lt.clientY, clip: S });
+                          Ut({ x: Lt.clientX, y: Lt.clientY, clip: S, trigger: Lt.currentTarget });
                       },
                       draggable: !0,
                       onDragEnd: (Lt) => Lt.currentTarget.classList.remove("dragging"),
@@ -1411,13 +1430,13 @@ function Vy() {
                               !!S.uses &&
                               f.jsx("span", { className: "memo-flag", children: S.uses + "次" }),
                             f.jsx("span", { className: "card-age", children: Ly(S.copiedAt) }),
-                            (expanded||m?.settings.theme==="stone") && Studio.button("more","更多操作",e=>{
+                            (expanded||m?.settings.theme==="stone") && Studio.moreButton(Xt?.clip.id===S.id,e=>{
                               e.stopPropagation();
                               if(e.detail>1)return;
                               const box=e.currentTarget.getBoundingClientRect();
                               if(!Rt){selectionAnchor.current=S.id;Ct([S.id]);vl(J)}
-                              Ut({x:box.right,y:box.bottom,clip:S});
-                            },"studio-more"),
+                              Ut({x:box.right,y:box.bottom,clip:S,trigger:e.currentTarget});
+                            }),
                           ],
                         }),
                         f.jsx("div", {
@@ -1625,6 +1644,7 @@ function Vy() {
       clipMenu.value &&
         f.jsxs("div", {
           className: "context-menu popover" + (clipMenu.exiting ? " exiting" : ""),
+          role: "group", "aria-label": "更多操作",
           ref: clipMenu.ref, inert: clipMenu.exiting,
           style: {
             "--origin": Motion.menuOrigin(clipMenu.value),
@@ -1633,93 +1653,44 @@ function Vy() {
           },
           onPointerDown: (S) => S.stopPropagation(),
           children: [
-            $.length > 1 &&
-              f.jsx("button", {
-                onClick: () => {
-                  merge();
-                  yl();
-                },
-                children: "合并所选内容",
-              }),
-            f.jsx("button", {
-              onClick: () => {
-                togglePin(clipMenu.value.clip);
-                yl();
-              },
-              children: clipMenu.value.clip.star ? "取消置顶" : "置顶",
+            $.length > 1 && Studio.menuItem("merge", "合并所选内容", () => {
+              merge(); yl();
+            }, "Ctrl Enter", { disabled: hasSelectedImage, title: hasSelectedImage ? "取消选图后可合并" : undefined }),
+            Studio.menuItem("pin", menuClip.star ? "取消置顶" : "置顶", () => {
+              togglePin(menuClip); yl();
+            }, "Ctrl P"),
+            Studio.menuItem("float", "悬浮到桌面", () => {
+              Yt.desktop("float", menuClip.id).then(() => zl("已悬浮")).catch(e => zl(e.message));
+              yl();
+            }, "F4"),
+            menuClip.type === "image" && Studio.menuItem("scan", "提取文字 / 框选", () => {
+              openTool({ view: "scan", clip: menuClip }); yl();
             }),
-            f.jsx("button", {
-              onClick: () => {
-                Yt.desktop("float", clipMenu.value.clip.id)
-                  .then(() => zl("已悬浮"))
-                  .catch((e) => zl(e.message));
-                yl();
-              },
-              children: "悬浮到桌面",
-            }),
-            clipMenu.value.clip.type === "image" &&
-              f.jsx("button", {
-                onClick: () => {
-                  openTool({ view: "scan", clip: clipMenu.value.clip });
-                  yl();
-                },
-                children: "提取文字 / 框选",
-              }),
-            f.jsx("button", {
-              onClick: () => {
-                openTool({ view: "note", clip: clipMenu.value.clip });
-                yl();
-              },
-              children: clipMenu.value.clip.note ? "编辑备注" : "添加备注",
-            }),
-            f.jsx("button", {
-              onClick: () => editTool(clipMenu.value.clip),
-              children: clipMenu.value.clip.kind === "clip" ? (clipMenu.value.clip.saved?"管理标签":"加标签并存入常用") : "编辑卡片与标签",
-            }),
-            clipMenu.value.clip.kind === "clip" &&
-              clipMenu.value.clip.type !== "image" &&
-              f.jsx("button", {
-                onClick: () => editTool(clipMenu.value.clip, "phrase"),
-                children: "转为模板（纯文本）",
-              }),
-            f.jsxs("button", {
-              onClick: () => {
-                choose(clipMenu.value.clip), yl();
-              },
-              children: [f.jsx(Ah, { size: 15 }), "粘贴", f.jsx("span", { children: "↵" })],
-            }),
-            clipMenu.value.clip.type !== "image" &&
-              f.jsxs("button", {
-                onClick: () => {
-                  choose(clipMenu.value.clip, !0), yl();
-                },
-                children: [f.jsx(Uh, { size: 15 }), "粘贴为纯文本", f.jsx("span", { children: "⇧ ↵" })],
-              }),
-            f.jsxs("button", {
-              onClick: () => {
-                if(clipMenu.value.clip.kind==="profile")Sa(clipMenu.value.clip);else te(clipMenu.value.clip, !1, !0);
-                yl();
-              },
-              children: [f.jsx(ty, { size: 15 }), "复制到剪贴板", f.jsx("span", { children: "Ctrl C" })],
-            }),
-            f.jsxs("button", {
-              onClick: () => {
-                Sa(clipMenu.value.clip), yl();
-              },
-              children: [f.jsx(Oh, { size: 15 }), "预览与编辑", f.jsx("span", { children: "Space" })],
-            }),
+            Studio.menuItem("note", menuClip.note ? "编辑备注" : "添加备注", () => {
+              openTool({ view: "note", clip: menuClip }); yl();
+            }, "F2"),
+            Studio.menuItem("tag", menuClip.kind === "clip" ? (menuClip.saved ? "管理标签" : "加标签并存入常用") : "编辑卡片与标签",
+              () => editTool(menuClip)),
+            menuClip.kind === "clip" && menuClip.type !== "image" &&
+              Studio.menuItem("phrase", "转为模板（纯文本）", () => editTool(menuClip, "phrase")),
             f.jsx("div", { className: "menu-line" }),
-            (clipMenu.value.clip.kind==="clip" || ze.length>1) && f.jsx("button",{
-              children:(ze.length===1 && clipMenu.value.clip.saved?"移出常用":"加入常用")+" · Ctrl+D",
-              onClick:()=>{keep(ze,ze.length>1||!clipMenu.value.clip.saved);yl()}}),
+            Studio.menuItem(Ah, "粘贴", () => { choose(menuClip); yl(); }, "Enter"),
+            menuClip.type !== "image" && Studio.menuItem(Uh, "粘贴为纯文本", () => {
+              choose(menuClip, true); yl();
+            }, "Shift Enter"),
+            Studio.menuItem(ty, "复制到剪贴板", () => {
+              if (menuClip.kind === "profile") Sa(menuClip);
+              else te(menuClip, false, true);
+              yl();
+            }, "Ctrl C"),
+            Studio.menuItem(Oh, "预览与编辑", () => { Sa(menuClip); yl(); }, "Space"),
+            (menuClip.kind === "clip" || ze.length > 1) &&
+              Studio.menuItem("star", ze.length === 1 && menuClip.saved ? "移出常用" : "加入常用", () => {
+                keep(ze, ze.length > 1 || !menuClip.saved); yl();
+              }, "Ctrl D"),
             f.jsx("div", { className: "menu-line" }),
-            f.jsxs("button", {
-              className: "danger",
-              onClick: () => {
-                confirmDelete(), yl();
-              },
-              children: [f.jsx(nc, { size: 15 }), "删除 ", ze.length > 1 ? `所选 ${ze.length} 项` : "记录"],
-            }),
+            Studio.menuItem(nc, ze.length > 1 ? "删除所选 " + ze.length + " 项" : "删除记录",
+              () => { confirmDelete(); yl(); }, "Del", { className: "danger" }),
           ],
         }),
       j && m && f.jsx(Groups.Panel,{
@@ -2057,6 +2028,7 @@ function Ky({ state: m, save: M, clear: p, initial }) {
               "button",
               {
                 className: d === X.id ? "active" : "",
+                "aria-pressed": d === X.id,
                 onClick: () => {
                   Q(X.id), Y("");
                 },

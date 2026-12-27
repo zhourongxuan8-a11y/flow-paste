@@ -3,6 +3,7 @@
   font-size: 12px;
 }
 .clean-options small {
+  font-size: 12px;
   color: var(--muted);
   display: block;
   margin: 10px 0;
@@ -112,8 +113,197 @@
   pointer-events: auto;
   z-index: 500;
 }
+/* Shared desktop actions. Use the theme's ink on light surfaces and the
+   card color on filled buttons so the contrast reverses in dark themes. */
+:root {
+  --action-radius: 9px;
+  --action-fill: var(--accent-ink);
+  --action-danger: #a2332d;
+  --action-surface: color-mix(in srgb, var(--text) 6%, var(--card));
+  --menu-shadow: 0 10px 30px #19130d1c, 0 2px 6px #19130d10;
+}
+:root:is([data-theme=dark],[data-theme=orbit]) {
+  --action-danger: #ffaaa3;
+  --menu-shadow: 0 12px 32px #0006, 0 2px 6px #0003;
+}
+:root:is([data-theme=dark],[data-theme=orbit],[data-theme=courier],[data-theme=stone]) {
+  --action-fill: var(--accent);
+}
+.app :is(button,select):focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.app :is(.popover,.boards,.quick-list,.studio-filters,.settings-layout aside) button:focus-visible,
+.app .theme-choice:focus-visible {
+  outline-offset: -2px;
+}
+.app :is(.primary-button,.secondary-button,.group-done,.chip) {
+  min-height: 34px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  border-radius: var(--action-radius);
+  border: 1px solid transparent;
+}
+.app :is(.primary-button,.group-done) {
+  background: var(--action-fill);
+  color: var(--card);
+  font-weight: 600;
+}
+.app .destructive { --action-fill: var(--action-danger) }
+.app form > .primary-button.wide { margin-top: 10px }
+.app .primary-button:disabled:hover { transform: none; box-shadow: none }
+.app :is(.primary-button,.group-done):enabled:hover {
+  background: color-mix(in srgb, var(--action-fill) 91%, var(--card));
+  box-shadow: 0 2px 5px #18120e1a;
+  transform: none;
+}
+.app :is(.secondary-button,.chip,.shortcut-recorder) {
+  color: var(--text);
+  background: var(--action-surface);
+  border-color: color-mix(in srgb,var(--text) 10%,transparent);
+}
+.app .backup-box button { background: var(--card) }
+.app :is(.secondary-button,.chip,.shortcut-recorder):enabled:hover {
+  background: var(--hover);
+  border-color: color-mix(in srgb,var(--text) 22%,transparent);
+}
+.app .chip { min-height: 29px; padding: 4px 9px; font-size: 12px }
+.app .chip.active, .app .chip.active:enabled:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+}
+.app :is(.dialog-actions,.tool-actions) { flex-wrap: wrap; gap: 8px }
+.app :is(.dialog-actions,.tool-actions) :is(.primary-button,.secondary-button) { min-width: 76px }
+.app :is(.tool-dialog,.preview-modal) { scroll-padding-block: 12px 70px }
+.app .preview-modal { background: var(--card); padding-bottom: 0 }
+.app .preview-modal .dialog-actions {
+  position: sticky; bottom: 0; background: var(--card); flex: none;
+  padding: 10px 0 14px; border-top: 1px solid var(--line);
+}
+.app .tool-form > .primary-button:only-of-type {
+  position: sticky; bottom: -5px; box-shadow: 0 0 0 8px var(--card);
+}
+.app .tool-form .field-stack > .text-button { background: var(--action-surface); margin-right: 6px }
+.app .modal-close, .popover-title .bare, .search-box .bare {
+  width: 28px; height: 28px; border-radius: 50%; flex: none; color: var(--body);
+}
+.app .search-box .bare { width: 22px; height: 22px }
+.app :is(.bare,.modal-close):hover { background: var(--hover); color: var(--text) }
+.app :is(.modal,.collection-head,.empty-state) .text-button,
+.app .quick-view header .text-button {
+  min-height: 28px; padding: 4px 8px; border-radius: 7px; font-weight: 500;
+}
+.app :is(.modal,.collection-head,.empty-state,.quick-view header) .text-button:enabled:hover,
+.app .inline-use:hover { background: var(--hover); color: var(--text) }
+.app .inline-use { border-radius: 5px; padding-inline: 3px }
+.app .footer-end .danger { padding-inline: 6px; border-radius: 6px }
+.app .row-action:hover { box-shadow: inset 0 0 0 1px currentColor }
+.app .profile-row .text-button { white-space: nowrap }
+.app .profile-row .text-button:last-child { background: var(--accent-soft) }
+.app .tool-form .field-row .icon-button { font-size: 18px }
+/* The bundled .danger declaration is important. */
+.app .danger { color: var(--action-danger) !important }
+.app .modal [data-action=remove], .app .modal .phrase-picture .text-button,
+.app .field-row .icon-button:enabled:hover { color: var(--action-danger) }
+.app button:is(.danger,[data-action=remove],.phrase-picture .text-button,.field-row .icon-button):enabled:is(:hover,:focus-visible) {
+  background: color-mix(in srgb,var(--action-danger) 10%,var(--card));
+}
+.app .modal:has(.destructive) .dialog-icon {
+  color: var(--action-danger);
+  background: color-mix(in srgb,var(--action-danger) 10%,var(--card));
+}
+
+/* The create menu leads to another dialog. Keep it narrower than the editor. */
+.tool-dialog:has(.new-item) { width: min(360px,100%); padding: 18px }
+.tool-form:has(.new-item) { gap: 4px }
+.tool-form:has(.new-item) h2 { margin: 0 28px 8px 6px; font-size: 17px; font-weight: 600 }
+.tool-form .new-item {
+  display: flex; align-items: center; gap: 12px; min-height: 46px;
+  padding: 8px 12px; border: 0; border-radius: 11px;
+  background: var(--action-surface); color: var(--text); font-weight: 500;
+}
+.new-item svg:first-child { color: var(--accent-ink) }
+.new-item svg:last-child { margin-left: auto; color: var(--muted) }
+.tool-form .new-item:is(:hover,:focus-visible) { background: var(--accent-soft); color: var(--accent-ink) }
+.tool-form .new-item:hover svg { color: inherit }
+.app .popover {
+  border-radius: 15px;
+  box-shadow: var(--menu-shadow);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb,var(--muted) 45%,transparent) transparent;
+}
 .context-menu {
   max-height: min(calc(100% - 35px), 426px);
+  padding: 6px;
+  scroll-padding-block: 6px;
+}
+.context-menu button {
+  min-height: 32px; gap: 10px; padding: 4px 10px;
+  font-size: 13px; line-height: 18px; border-radius: var(--action-radius);
+}
+.context-menu button > svg { color: var(--body); stroke-width: 1.8 }
+.context-menu button:is(.danger,:hover,:focus-visible) > svg { color: inherit }
+.context-menu button:enabled:is(:hover,:focus-visible) { color: var(--accent-ink); background: var(--accent-soft) }
+.context-menu kbd {
+  margin-left: auto; color: var(--muted); font: 11px/17px "Segoe UI",sans-serif;
+  background: var(--action-surface); border: 0; border-radius: 5px; padding: 0 5px;
+}
+.context-menu button:is(:hover,:focus-visible) kbd { color: inherit; background: transparent }
+.context-menu .menu-line { margin: 4px 10px }
+@media (max-height: 445px) {
+  .context-menu button { min-height: clamp(26px,calc((100vh - 70px) / 11),32px); font-size: 12px }
+}
+
+/* Keep the filter attached to its trigger as the toolbar changes width. */
+.toolbar .filter-trigger { anchor-name: --filter-trigger }
+@supports (top: anchor(bottom)) {
+  .app .filter-popover.popover {
+    position-anchor: --filter-trigger;
+    top: calc(anchor(bottom, 54px) + 7px);
+    right: clamp(10px,anchor(right, 16px),100% - 270px);
+    max-height: calc(100% - 74px);
+  }
+  .app.workspace .filter-popover.popover { max-height: calc(100% - 94px) }
+}
+.filter-popover { width: 260px; padding: 12px 14px; gap: 9px }
+.popover-title { font-size: 14px; font-weight: 600 }
+.filter-popover label { font-size: 13px }
+.filter-popover .text-button { background: var(--action-surface); border-radius: var(--action-radius); min-height: 30px; margin-top: 3px }
+.filter-popover .text-button:hover { background: var(--hover) }
+.app select { cursor: pointer; border-radius: var(--action-radius) }
+.app :is(.filter-popover,.modal) select {
+  background: var(--action-surface); color: var(--text);
+  min-height: 32px; border: 1px solid transparent; padding: 5px 9px;
+}
+.app .filter-popover select { width: 143px }
+.app :is(.filter-popover,.modal) select:hover { background: var(--hover) }
+.app .filter-popover select:not(:has(option:first-child:checked)) { color: var(--accent-ink); background: var(--accent-soft); font-weight: 600 }
+@supports (appearance: base-select) {
+  .app select, .app select::picker(select) { appearance: base-select }
+  .app select { align-items: center; gap: 6px }
+  .app select::picker-icon { color: inherit; font-size: 10px }
+  .app select::picker(select) {
+    background: var(--card); color: var(--text);
+    padding: 5px; border: 1px solid var(--line); border-radius: 13px;
+    box-shadow: var(--menu-shadow); margin-block: 4px;
+    min-width: max(120px,anchor-size(width)); max-width: min(300px,90vw); max-height: min(64vh,340px);
+    overflow: auto; scrollbar-width: thin; overscroll-behavior: contain;
+  }
+  .app select option {
+    font-size: 13px; font-weight: 400; color: var(--text); background: var(--card);
+    padding: 6px 9px; gap: 8px; min-height: 30px; border-radius: 8px; overflow-wrap: anywhere;
+  }
+  .app select option::checkmark { order: 1; margin-left: auto }
+  .app select option:hover { background: var(--hover) }
+  .app select option:checked { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600 }
+  .app select option:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px }
+  @media (max-height:400px) {
+    .app select option { padding-block:3px; min-height:26px }
+  }
 }
 .app.hide-footer .footer,
 .app.hide-brand .toolbar .brand {
@@ -222,7 +412,6 @@
 .nav-item .board-tab.active:hover { background:none }
 .nav-item .group-toggle[aria-expanded=true] { background:var(--accent-soft); color:var(--accent-ink) }
 .group-toggle[aria-expanded=true] svg { transform:rotate(180deg) }
-.boards button:focus-visible,.group-panel button:focus-visible { outline-offset:-2px; outline-width:1px }
 .app.hide-icons .nav-item .board-tab svg { display:none }
 .section-label { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 .collection-head .result-count { flex:none }
@@ -231,12 +420,11 @@
 .docked .collection-head>div { gap:9px }
 .group-panel.popover {
   position:fixed; display:flex; flex-direction:column; user-select:none; overflow:hidden;
-  padding:5px; font-size:13px; border-radius:12px; transform-origin:top center;
-  box-shadow:0 7px 22px #18141024,0 2px 5px #18141014;
+  padding:7px; font-size:13px; transform-origin:top center;
 }
-:root[data-theme=dark] .group-panel { background:color-mix(in srgb,var(--card) 85%,var(--hover)); border-color:color-mix(in srgb,var(--line),var(--muted) 24%); box-shadow:0 8px 26px #0005,0 2px 6px #0003 }
 .tree-header,.tree-row,.tree-name,.tree-options { display:flex; align-items:center; gap:6px }
-.tree-header { flex:none; margin:0 6px 4px; height:36px; padding:0 5px; border-bottom:1px solid var(--line); color:var(--muted); gap:9px }
+.tree-header { flex:none; margin-bottom:6px; height:34px; padding:0 10px; background:var(--action-surface); border-radius:var(--action-radius); color:var(--muted); gap:9px }
+.tree-header:focus-within { box-shadow:inset 0 0 0 1px var(--muted) }
 .tree-header input { min-width:0; flex:1; background:none; border:0; padding:0; color:var(--text); font-size:12px }
 .tree-header input::placeholder { color:var(--muted) }
 .tree-header input:focus-visible { outline:none }
@@ -244,34 +432,34 @@
 .group-body { min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; max-height:55vh }
 .group-body .tree-list { overflow:visible; max-height:none }
 .group-options:has(+ .tree-list) { border-bottom:1px solid var(--line); margin-bottom:4px; padding-bottom:4px }
-.group-option,.group-new { display:flex; align-items:center; gap:9px; width:100%; padding:0 11px; height:33px; border-radius:6px; color:var(--body); flex:none }
+.group-option,.group-new { display:flex; align-items:center; gap:9px; width:100%; padding:0 10px; height:33px; border-radius:var(--action-radius); color:var(--body); flex:none }
 .group-option svg:first-child { color:var(--muted) }
 .group-option svg:last-child:not(:first-child) { margin-left:auto }
 .group-option[aria-pressed=true],.group-option[aria-pressed=true] svg,.group-new { color:var(--accent-ink) }
 .group-option:hover,.group-new:hover { background:var(--hover) }
-.group-new { position:relative; margin-top:8px }
-.group-new::before { content:""; position:absolute; top:-4px; inset-inline:6px; border-top:1px solid var(--line) }
+.group-option[aria-pressed=true] { background:var(--accent-soft); font-weight:600 }
 .tree-search,.tag-box { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; min-width:0; font-size:13px; padding:8px 10px; width:100% }
 .tree-search:focus,.tag-box:focus-within { outline:1px solid var(--accent) }
-.tree-options button,.tag-suggest button,.tag-token { background:var(--hover); border-radius:6px; font-size:12px; color:var(--body); padding:5px 8px }
+.tree-options button,.tag-suggest button,.tag-token { background:var(--action-surface); border-radius:7px; font-size:12px; color:var(--body); padding:5px 8px; min-height:27px }
 .tree-options button:hover,.tree-row.chosen,.tree-row.over,.tag-token,.tag-suggest button:is(:hover,.active) { background:var(--accent-soft); color:var(--accent-ink) }
+.tag-token:hover,.tag-completion:hover { box-shadow:inset 0 0 0 1px currentColor }
 .tree-list { min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; max-height:min(55vh,520px) }
-.tree-row { gap:0; border-radius:7px; padding-right:3px; margin:1px 0 }
-.tree-row:not(.chosen,.over):hover,.tree-more[aria-expanded=true] { background:var(--hover) }
+.tree-row { gap:0; border-radius:var(--action-radius); padding-right:3px; margin:1px 0 }
+.tree-row:not(.chosen,.over):is(:hover,:has(.tree-more[aria-expanded=true])) { background:var(--hover) }
 .tree-row .tree-arrow,.tree-space,.tree-more { flex:none; width:26px; height:27px; border-radius:6px; color:var(--muted); line-height:1; padding:0 }
-.tree-more { font-weight:700; font-size:14px; letter-spacing:1px }
+.tree-more { display:grid; place-items:center }
 .tree-row .tree-arrow { display:grid; place-items:center }
 .tree-arrow[aria-expanded=false] svg { transform:rotate(-90deg) }
-.tree-more { opacity:.55 }
-.tree-row:is(:hover,:focus-within) .tree-more,.tree-more[aria-expanded=true] { opacity:1 }
+.tree-more[aria-expanded=true] { color:var(--card); background:var(--text) }
 .tree-row.chosen .tree-name { color:var(--accent-ink) }
-.tree-more:hover,.tree-arrow:hover { background:var(--panel); color:var(--accent-ink) }
+.tree-more[aria-expanded=false]:hover,.tree-arrow:hover { background:var(--card); color:var(--accent-ink) }
 .tree-name { flex:1; min-width:0; padding:0 6px 0 1px; gap:9px; height:35px }
 .tree-name span,.tag-suggest button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .tree-name b { color:var(--accent); font-weight:500 }
 .tree-name small { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums }
-.tree-options { flex-wrap:wrap; justify-content:flex-end; gap:4px; padding:4px 0 8px }
-.tree-options .danger { color:var(--accent-ink) }
+.tree-options { flex-wrap:wrap; gap:5px; padding:4px 3px 7px 13px }
+.tree-options button { display:flex; align-items:center; justify-content:center; gap:4px; flex:auto; padding:5px; white-space:nowrap }
+.tree-options .danger { background:color-mix(in srgb,var(--action-danger) 6%,var(--card)) }
 .tree-empty { color:var(--muted); text-align:center; font-size:12px }
 .tag-editor { display:grid; gap:5px; font-size:12px; color:var(--body); min-width:0 }
 .tag-box,.tag-suggest { display:flex; flex-wrap:wrap; align-items:center; gap:5px }
@@ -281,6 +469,16 @@
 .tag-suggest { max-height:94px; overflow:auto; scrollbar-width:thin }
 .preview-modal .tag-editor { flex:none; margin-top:10px }
 .preview-modal .preview-text { flex:none; height:clamp(84px,calc(100vh - 340px),270px) }
+@media (max-height: 440px) and (min-width: 600px) {
+  .app .preview-modal { padding-top:14px }
+  .preview-modal .eyebrow { margin-bottom:4px }
+  .preview-modal .preview-title { margin-bottom:6px }
+  .preview-modal .preview-text { min-height:60px; height:clamp(60px,calc(100vh - 298px),130px); padding:7px 10px }
+  .preview-modal .preview-bottom { margin-top:4px }
+  .preview-modal .tag-editor { grid-template-columns:auto 1fr; align-items:center; gap:4px 10px; margin-top:6px }
+  .preview-modal .tag-editor > :nth-child(n+3) { grid-column:2 }
+  .app .preview-modal .dialog-actions { padding:8px 0 10px; margin-top:6px }
+}
 .app .tag-summary { display:inline-flex; max-width:140px; gap:6px; vertical-align:bottom }
 .tag-summary button { color:var(--accent-ink); font-size:11px; padding:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .tag-summary button:hover { text-decoration:underline }
@@ -302,7 +500,6 @@
   .tree-name { height:29px }
 }
 .app .semantic-language { flex:none; cursor:pointer; font-family:inherit; font-size:12px; font-weight:500; background:var(--accent-soft); color:var(--accent-ink); border:0; border-radius:7px; padding:4px 5px; max-width:91px; width:auto }
-.app .semantic-language option { color:var(--text); background:var(--panel,Canvas) }
 .app .collection-head .semantic-language { margin-inline:12px; font-size:11px }
 .app .collection-head:has(.semantic-language) .result-count { max-width:38vw; overflow:hidden; text-overflow:ellipsis }
 .app .search-box input,.quick-view header input { min-width:0 }
@@ -317,11 +514,25 @@
 .semantic-toggle:hover strong,.semantic-toggle:hover svg,.semantic-toggle .is-on { color:var(--accent-ink) }
 #semantic-options { padding:0 0 14px }
 #semantic-options p:first-child { margin-top:0 }
-.semantic-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; font-size:12px; margin-top:10px }
+.semantic-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; margin-top:10px }
 .semantic-actions progress { flex:1; accent-color:var(--accent); height:7px }
-.semantic-actions .text-button { padding:3px 0 }
+.settings-content :is(.setting-row,.semantic-actions) .text-button { background:var(--action-surface); margin-top:4px }
+.app .semantic-actions .text-button { min-height:34px; margin-top:0 }
+.semantic-toggle { border-radius:var(--action-radius) }
+.semantic-toggle:is(:hover,[aria-expanded=true]) svg { background:var(--accent-soft); box-shadow:0 0 0 5px var(--accent-soft); border-radius:50% }
+.app .settings-layout aside>button { border-radius:var(--action-radius) }
+.app .settings-layout aside>button.active { font-weight:600; color:var(--accent-ink); background:var(--card); box-shadow:0 1px 4px #16120b12 }
+.app .settings-layout aside>button:not(.active):hover { background:var(--hover); color:var(--text) }
+.app .toggle:enabled:hover { box-shadow:0 0 0 4px var(--action-surface) }
+.app .theme-choice { border-radius:11px }
+.app .theme-choice:not(.chosen):hover { border-color:var(--accent-ink) }
+.app .theme-choice.chosen>span { font-weight:600; color:var(--accent-ink); background:var(--accent-soft) }
+.app .clean-options label { cursor:pointer }
+.app .clean-options label:hover { color:var(--accent-ink) }
+.app .clean-options input { cursor:pointer; width:15px; height:15px }
+.app .browse-options button:not([aria-pressed=true]):hover { background:var(--action-surface) }
 @media(min-width:640px) {
-  .app:not(.docked):has(.group-panel) :is(.cards-scroll,.selected-tags) { margin-left:308px }
+  .app:not(.docked,.workspace):has(.group-panel) :is(.cards-scroll,.selected-tags) { margin-left:308px }
 }
 @media(min-width:640px) and (max-width:1030px) {
   .app:not(.docked):has(.group-panel) .art-stage { display:none }
@@ -340,11 +551,9 @@
 .tag-context span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .tag-context img { flex:none; width:45px; height:32px; border-radius:4px; object-fit:cover }
 .tag-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; flex:none; padding-top:4px; margin-top:3px; border-top:1px solid var(--line) }
-.tag-actions .group-new { width:auto; margin:0; gap:5px }
-.tag-actions .group-new::before { display:none }
-.tag-actions .group-done { border-radius:6px; color:var(--accent-ink); background:var(--accent-soft); padding:6px 12px; font-size:12px }
-.tag-actions .group-done:hover { background:var(--hover) }
-.group-options { display:flex }
+.tag-actions .group-new { width:auto; gap:5px }
+.tag-actions .group-done { min-height:30px; padding:5px 12px; font-size:12px }
+.group-options { display:flex; gap:4px }
 .group-options .group-option { flex:1; width:auto; gap:6px; font-size:12px }
 .status-message .undo-action { padding:2px 5px; text-underline-offset:3px }
 .cards-scroll[aria-busy=true] { cursor:progress }
@@ -353,9 +562,9 @@
 .app .keep-button[aria-pressed=true] { color:var(--accent-ink) }
 .app .keep-button:hover,.tag-filter:hover,.selected-tags button:hover { background:var(--hover); color:var(--text) }
 .app .usage-filter,.tag-filter,.selected-tags button { border:0; border-radius:7px; background:var(--accent-soft); color:var(--accent-ink); font-weight:500; line-height:18px; font-family:inherit; font-size:12px; padding:4px 7px; cursor:pointer; white-space:nowrap }
-.app .usage-filter option { background:var(--panel); color:var(--text) }
+.app :is(.usage-filter,.semantic-language):hover { box-shadow:inset 0 0 0 1px var(--muted) }
 .tag-filter { display:flex; align-items:center; gap:4px; height:25px }
-.tag-filter[aria-expanded=true] { box-shadow:inset 0 0 0 1px var(--accent-ink) }
+.tag-filter[aria-expanded=true] { background:var(--action-fill); color:var(--card) }
 .selected-tags { display:flex; gap:6px; margin:0 24px 6px; overflow-x:auto; flex:none; scrollbar-width:none }
 .selected-tags button { flex:none; max-width:190px; overflow:hidden; text-overflow:ellipsis; padding:2px 7px }
 .selected-tags .clear-tags { position:sticky; right:0; color:var(--body); background:var(--panel) }
@@ -430,7 +639,7 @@
 .app .keyboard-hints > span:first-child kbd { color:var(--accent-ink) }
 .app .quick-list button.current { background:var(--accent-soft); color:var(--accent-ink) }
 .quick-list .current small { color:var(--body) }
-.app .quick-list button { min-width:0 }
+.app .quick-list button { min-width:0; border-radius:var(--action-radius) }
 .app .quick-list .quick-result { font-weight:500 }
 .quick-list .quick-context { font-weight:400 }
 .app .quick-list small { font-size:12px }

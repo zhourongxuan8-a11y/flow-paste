@@ -48,17 +48,24 @@
       button {
         background: none;
         border: none;
-        border-radius: 6px;
+        border-radius: 8px;
         color: inherit;
         font: inherit;
         font-size: 12px;
-        padding: 5px 8px;
+        min-height: 30px;
+        padding: 4px 10px;
         cursor: pointer;
         -webkit-app-region: no-drag;
       }
       button:hover {
-        background: #b36a4a22;
+        background: color-mix(in srgb,currentColor 10%,transparent);
       }
+      button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px }
+      header button { width: 30px; border-radius: 50%; font-size: 15px; padding: 0 }
+      #close:hover { background: #bd3b31; color: white }
+      footer button { min-width: 58px; font-weight: 600 }
+      #edit { background: color-mix(in srgb,currentColor 6%,transparent) }
+      #edit:hover { background: color-mix(in srgb,currentColor 12%,transparent) }
       main {
         flex: 1;
         overflow: auto;
@@ -86,6 +93,8 @@
         background: #ac583a;
         color: white;
       }
+      #copy:hover { background: #91432a }
+      #copy:focus-visible { outline-color: #c76642 }
       body.fold main,
       body.fold footer {
         display: none;

@@ -30,15 +30,19 @@
 }
 .studio-order,.studio-switch { background:var(--card); padding:3px; border-radius:20px }
 .studio-order { position:relative; padding:0 12px; gap:5px }
-.studio-order select { background:transparent; border:0; border-radius:18px; height:32px; font-size:12px; color:var(--body); padding:0; cursor:pointer; appearance:none }
-.studio-order option { background:var(--card) }
+.studio-order select { background:transparent; border:0; border-radius:18px; height:32px; font-size:12px; color:var(--body); padding:0; cursor:pointer }
+.studio-order:hover,.studio-order:focus-within { background:var(--hover); color:var(--text) }
 .studio-switch button { width:26px; min-width:26px; height:26px }
 .studio-switch button[aria-pressed=true],.studio-filters section button[aria-pressed=true],.studio-preview footer button:last-child {
   color:var(--card); background:var(--text)
 }
 .studio-logo,.studio-letter { width:18px; height:18px; display:inline-grid; place-items:center; flex:none }
 .studio-letter { font:600 12px/1 "Segoe UI",sans-serif; color:white; border-radius:5px }
-.studio-more { min-width:22px; height:22px; margin-right:-4px }
+.studio-more { min-width:24px; height:24px; margin-right:-4px }
+.studio-more[aria-expanded=true] { background:var(--accent-soft); color:var(--accent-ink); box-shadow:inset 0 0 0 1px var(--muted) }
+.app .toolbar .icon-button:enabled:hover,.app .toolbar .palette-control:hover { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 14%,transparent) }
+.app .toolbar .icon-button.pressed .filter-indicator { background:currentColor }
+.app .studio-layout button[aria-pressed=false]:hover { background:var(--hover); border-radius:20px }
 .app.workspace .resize-handle { display:none }
 .app.workspace .toolbar { height:72px; padding:0 21px }
 .app.workspace .collection-head { height:57px; padding:0 24px 10px }
@@ -84,6 +88,9 @@
 .studio-detail section>div>span { margin-left:auto; display:flex; align-items:center; gap:6px; color:var(--text); min-width:0; max-width:63%; text-align:right }
 .studio-tags { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end }
 .studio-tags button { border-radius:14px; background:var(--panel); padding:5px 8px; font-size:12px; max-width:100%; overflow-wrap:anywhere }
+.studio-tags button:hover,.studio-detail p button:hover { background:var(--accent-soft); color:var(--accent-ink) }
+.studio-preview header button:hover { background:var(--hover) }
+.studio-preview footer button:last-child:enabled:hover { background:color-mix(in srgb,var(--text) 87%,var(--card)) }
 .studio-preview footer { display:grid; grid-template-columns:1fr 1.35fr; gap:8px; margin-top:auto }
 .studio-preview footer button { background:var(--panel); border-radius:12px; font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center; height:42px; gap:7px }
 .studio-blank { margin:auto; color:var(--muted); font-size:13px }
@@ -211,7 +218,6 @@
 @media(prefers-reduced-motion:no-preference){
   .studio-layout::before { transition:translate 220ms var(--ease) }
   .studio-button,.studio-preview button,.studio-filters button { transition:background-color .15s,color .15s,scale .16s var(--ease) }
-  .studio-button:active,.studio-preview button:active,.studio-filters button:active { scale:.94 }
   .workspace .studio-filters { animation:studio-in 210ms var(--ease) }
   .workspace .studio-preview,.studio-detail { animation:studio-in 225ms var(--ease) }
   .workspace .studio-filters { --entry:-8px }

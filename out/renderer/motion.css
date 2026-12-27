@@ -19,6 +19,7 @@
     transition:
       background-color var(--m-fast),
       color var(--m-fast),
+      border-color var(--m-fast),
       box-shadow var(--m-fast),
       transform var(--m-fast) var(--ease);
   }
@@ -26,6 +27,10 @@
     transform: scale(0.97);
     transition-duration: var(--m-press);
   }
+  .app :is(.context-menu,.group-panel,.settings-layout aside,.quick-list) button:active:not(:disabled),
+  .app .new-item:active:not(:disabled) { transform:scale(.985) }
+  .new-item svg:last-child { transition:translate var(--m-fast) var(--ease) }
+  .new-item:hover svg:last-child { translate:2px 0 }
   .app .clip-card {
     transition:
       border-color var(--m-fast),
@@ -208,10 +213,6 @@
   }
   .clip-card.selected:focus-visible {
     box-shadow: 0 4px 12px #392c1d0a;
-  }
-  .app .context-menu {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
   }
   .clip-card img {
     animation: photo var(--m-fast) ease-out;
