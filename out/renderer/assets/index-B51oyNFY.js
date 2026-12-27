@@ -994,7 +994,7 @@ function Vy() {
     },
     children: [
       overlay,
-      (expanded || Pt === "settings") && f.jsx(Studio.WindowEdges, {}),
+      expanded && Pt !== "settings" && f.jsx(Studio.WindowEdges, {}),
       expanded && Pt !== "settings" && f.jsx(Studio.MoveStrip, {}),
       peek && !tool && !it && !Xt && !rt && f.jsx(More.Pop, { preview }, peek.clip.id),
       f.jsx("div", {
@@ -1745,6 +1745,7 @@ function Vy() {
                 onClick: () => pt(null),
                 children: f.jsx(Cn, { size: 18 }),
               }),
+              Pt === "settings" && f.jsx(Studio.WindowEdges, {}),
               Pt === "settings" && f.jsx("header",{className:"settings-window-title",onPointerDown:Studio.moveWindow,title:"拖动移动窗口",children:"设置"}),
               Pt === "settings" &&
                 m &&

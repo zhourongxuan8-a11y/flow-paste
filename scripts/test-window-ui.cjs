@@ -81,6 +81,10 @@ async function main(){
   }
   await viewport(950,690);await click('.palette-control');await until('!!document.querySelector(".settings-window-title")');
   assert.equal(await drag('.settings-window-title',60,30),'move');
+  for(const edge of ['n','ne','e','se','s','sw','w','nw']){
+   const dx=edge.includes('w')?20:edge.includes('e')?-20:0,dy=edge.includes('n')?20:edge.includes('s')?-20:0;
+   assert.equal(await drag('.settings-modal [data-window-edge="'+edge+'"]',dx,dy),edge);
+  }
   for(const [w,h] of [[900,700],[680,500],[520,420]]){
    await viewport(w,h);
    for(let tab=0;tab<4;tab++){
@@ -98,7 +102,7 @@ async function main(){
   await click(".settings-modal .modal-close");await until('!document.querySelector(".settings-window")');
   assert.equal(await run('document.querySelectorAll(".window-edge").length'),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS Chromium UI: drag strip, 8 edge pointer grips, responsive workspace at 640–1440px, all 4 settings pages at 520–900px, closing and layout switch');
+  console.log('PASS Chromium UI: drag strip and 8 edge pointer grips in both floating views, responsive workspace at 640–1440px, all 4 settings pages at 520–900px, closing and layout switch');
  }finally{ws.close();server.close();child.kill()}
 }
 main().catch(e=>{console.error(e);server.close();child.kill();process.exitCode=1});
