@@ -69,6 +69,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Notices download failed' }
           node scripts/repack.cjs work/runtime work/staged
           if ($LASTEXITCODE -ne 0) { throw 'Runtime packaging failed' }
+      # Use DevTools input to exercise pointer capture in Electron.
       - name: Native Electron workspace and settings self-test
         shell: pwsh
         run: |

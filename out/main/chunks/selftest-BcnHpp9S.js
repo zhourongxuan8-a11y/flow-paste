@@ -79,15 +79,22 @@ async function selfTest(c) {
       await wait(150);
       const before=c.window.getBounds();
       const pos=await run("(()=>{let r=document.querySelector("+JSON.stringify(selector)+").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()");
-      const wc=c.window.webContents;
-      wc.sendInputEvent({type:"mouseDown",x:pos.x,y:pos.y,button:"left",clickCount:1});
-      await wait(100);
-      wc.sendInputEvent({type:"mouseMove",x:pos.x+dx,y:pos.y+dy,button:"left",modifiers:["leftButtonDown"]});
-      await until(()=>Object.entries(expected).every(([key,value])=>c.window.getBounds()[key]===value),2500);
-      const after=c.window.getBounds();
-      wc.sendInputEvent({type:"mouseUp",x:pos.x+dx+before.x-after.x,y:pos.y+dy+before.y-after.y,button:"left",clickCount:1});
-      await wait(100);
-      assert.deepEqual(c.window.getBounds(),after);
+      const wc=c.window.webContents,debuggerAPI=wc.debugger;
+      debuggerAPI.attach("1.3");
+      const dispatch=(type,x,y,buttons)=>debuggerAPI.sendCommand("Input.dispatchMouseEvent",{type,x,y,button:"left",buttons,clickCount:1});
+      await run("window.dragTrace=[]; for(const name of ['pointerdown','pointermove','pointerup','gotpointercapture','lostpointercapture'])document.addEventListener(name,e=>{window.dragTrace.push([name,e.clientX,e.clientY,e.screenX,e.screenY,e.target?.className?.toString(),e.isPrimary])},{capture:true,once:true})");
+      try{
+        await dispatch("mousePressed",pos.x,pos.y,1);
+        await wait(100);
+        await dispatch("mouseMoved",pos.x+dx,pos.y+dy,1);
+        try {await until(()=>Object.entries(expected).every(([key,value])=>c.window.getBounds()[key]===value),2500)}
+        catch(e){throw Error("Desktop drag "+selector+" failed: "+JSON.stringify({before,expected,actual:c.window.getBounds(),trace:await run("window.dragTrace"),gesture:c.testMetrics.windowGesture}))}
+        const after=c.window.getBounds();
+        await dispatch("mouseReleased",pos.x+dx+before.x-after.x,pos.y+dy+before.y-after.y,0);
+        await wait(100);
+        assert.deepEqual(c.window.getBounds(),after);
+      }finally{debuggerAPI.detach()}
+
     }
     const area=electron.screen.getDisplayMatching(c.window.getBounds()).workArea;
     const initial={x:area.x+30,y:area.y+30,width:Math.min(1000,area.width-100),height:Math.min(700,area.height-100)};

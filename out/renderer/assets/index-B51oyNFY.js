@@ -78,7 +78,7 @@ function denseItem(S, index, selected, list, use, pick, keep, search) {
 }
 function Vy() {
   const [expanded,setExpanded]=O.useState(false), [sort,setSort]=O.useState("");
-  const [settingsPage,settingsStart]=O.useState("general");
+  const [settingsPage,settingsStart]=O.useState("general"), settingsWindowRequested=O.useRef(false);
   const [tool, openTool] = O.useState(null),
     [quickMode, setQuickMode] = O.useState(false),
     [quickSession,startQuick]=O.useReducer(n=>n+1,0);
@@ -398,7 +398,11 @@ function Vy() {
         setTags(old=>old.filter(t=>m.tagGroups.some(b=>b.name===t)));
     }, [m, tags]);
   O.useLayoutEffect(()=>{
-    if (Yt.settingsWindow) Yt.settingsWindow(it === "settings").catch(()=>{});
+    const open=it==="settings";
+    if(settingsWindowRequested.current!==open){
+      settingsWindowRequested.current=open;
+      if(Yt.settingsWindow)Yt.settingsWindow(open).catch(()=>{});
+    }
   },[it]);
   O.useLayoutEffect(()=>{
     const el=R.current;

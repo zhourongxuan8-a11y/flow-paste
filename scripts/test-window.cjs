@@ -34,6 +34,7 @@ const ctx=vm.createContext({
 });
 vm.runInContext(`
 let workspace=false, settingsWindow=false, gesture, settingsReturnDisplay;
+const testing=false;
 let quick=false,hiding=false,transferring=false,pasting=false;
 const floatingBounds={workspace:new Map(),settings:new Map()};
 const floatingMode=()=>settingsWindow?"settings":workspace?"workspace":null;

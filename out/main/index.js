@@ -532,6 +532,7 @@ function resetFloating() {
 }
 function windowGesture(op,id,edge,point) {
   const mode=floatingMode();
+  if(testing)testMetrics.windowGesture={op,id,edge,point,mode};
   if(!mode || quick || !window.isVisible() || hiding || transferring || pasting)return false;
   if(!Number.isSafeInteger(id))return false;
   const validPoint=point && Number.isFinite(point.x) && Number.isFinite(point.y)
