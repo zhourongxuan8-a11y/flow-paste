@@ -2039,7 +2039,7 @@ function Ky({ state: m, save: M, clear: p, initial }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.13.1", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.13.2", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -2119,7 +2119,7 @@ function Ky({ state: m, save: M, clear: p, initial }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.13.1"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.13.2"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]
