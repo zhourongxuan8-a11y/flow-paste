@@ -11,5 +11,9 @@
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhourongxuan8-a11y/flow-paste.git"
   }
 }

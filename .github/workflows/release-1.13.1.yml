@@ -90,6 +90,7 @@ jobs:
             work/window-desktop-test
             work/work/*.txt
           if-no-files-found: ignore
+      # The installer package supplies explicit GitHub repository metadata.
       - name: Build Windows x64 installer
         shell: pwsh
         run: |
