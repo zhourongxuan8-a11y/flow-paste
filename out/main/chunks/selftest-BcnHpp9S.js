@@ -43,6 +43,25 @@ function landscape() {
   return electron.nativeImage.createFromBitmap(pixels, { width: w, height: h });
 }
 async function selfTest(c) {
+  // Run twice on the same isolated profile to exercise real process restarts.
+  if(process.argv.includes("--layout-only")){
+    const expected=process.argv.includes("--expect-workspace");
+    const run=js=>c.window.webContents.executeJavaScript(js);
+    assert.equal((await c.store.call("settings")).workspace,expected);
+    await c.showPanel();
+    await until(()=>run("!!document.querySelector('.app .studio-layout')"));
+    await until(()=>run("document.documentElement.dataset.theme==='stone'"));
+    await until(()=>run("document.querySelector('.app').classList.contains('workspace')==="+expected));
+    const mode=expected?"first":"last";
+    await run("document.querySelector('.studio-layout button:"+mode+"-child').click()");
+    await until(async()=>(await c.store.call("settings")).workspace===!expected);
+    await run("window.paste.hide()");
+    await c.showPanel();
+    await until(()=>run("document.querySelector('.app').classList.contains('workspace')==="+!expected));
+    await until(()=>c.testMetrics.panelSettledId===c.testMetrics.panelShowId);
+    node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"passed.txt"),"PASS restored "+(expected?"workspace":"quick panel")+" and saved the other layout");
+    return;
+  }
   if(process.argv.includes("--workspace-only")){
     const run=s=>c.window.webContents.executeJavaScript(s);
     const click=selector=>run("document.querySelector("+JSON.stringify(selector)+").click()");
@@ -56,7 +75,9 @@ async function selfTest(c) {
     const data=Array.from({length:137},(_,i)=>makeClip(samples[i]||"项目记录 "+i,["微信","Chrome","备忘录","VS Code"][i%4],(i+1)*60000));
     await c.store.call("seed",data);
     const png=landscape().toPNG();
-    await c.store.call("librarySave",{kind:"phrase",title:"山湖日落 · 横版插画",text:"设计预览",tags:["设计","灵感"],picture:{png,thumb:png,width:960,height:640}});
+    await c.store.call("librarySave",{kind:"phrase",title:"山湖日落 · 横版插画",text:"设计预览",tags:["设计/插画/海报","灵感"],picture:{png,thumb:png,width:960,height:640}});
+    for(const name of ["设计/插画/封面","设计/排版","工作/翻译","工作/达人沟通话术","工作/海报","旅行","其他","资料","素材/照片"])
+      await c.store.call("boardSave",{scope:"tag",name,color:"#cb936b"});
     c.notify("data");
     await c.showPanel();
     await ready("article");
@@ -136,6 +157,65 @@ async function selfTest(c) {
       assert.ok(await run("document.querySelector('.studio-detail').innerText.includes('主视觉')"));
       assert.ok(await run("['.toolbar','.collection-head','.history-body','.cards-scroll'].every(s=>{let b=document.querySelector(s);return b.scrollWidth<=b.clientWidth+2})"),"工作区溢出 "+width);
     }
+    await c.setSettings({theme:"light"});
+    await until(()=>run("document.documentElement.dataset.theme==='light'"));
+    c.window.setBounds({x:10,y:15,width:1292,height:644});
+    await wait(350);
+    const metrics=await run(`(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      const a=rect("article"),b=rect("article[data-index='1']"),d=rect("article[data-index='2']");
+      return [a.left-rect(".studio-filters").right,b.left-a.right,d.top-a.bottom,rect(".studio-preview").left-b.right]
+    })()`);
+    assert.ok(metrics[0]>=19&&metrics[1]>=15&&Math.abs(metrics[1]-metrics[2])<1&&metrics[3]>=19,JSON.stringify(metrics));
+    const leaf=".studio-tag-name[title='设计/插画/海报']";
+    await ready(leaf);
+    assert.equal(await run(`document.querySelector("${leaf}").innerText`),"海报");
+    assert.equal(await run(`document.querySelector("${leaf}").parentElement.dataset.depth`),"2");
+    await run("document.querySelector('.studio-tag-tree').scrollIntoView({block:'start'})");
+    await shot("tag-tree");
+    await click(".studio-branch[aria-label='收起设计/插画']");
+    await until(()=>run(`!document.querySelector("${leaf}")`));
+    await ready(".studio-tag-name[title='设计/排版']");
+    await click(".studio-fold");
+    await until(()=>run("!document.querySelector('.studio-tag-row[data-depth=\"1\"]')"));
+    await click(".studio-tag-search");
+    await until(()=>run("document.activeElement.matches('.studio-tag-bar input')"));
+    const searchPos=()=>run("document.querySelector('.studio-tag-bar').getBoundingClientRect().top");
+    const y=await searchPos();
+    const searchTag=text=>run(`((el,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))})(document.activeElement,${JSON.stringify(text)})`);
+    await searchTag("没有这个标签");
+    await ready(".studio-tag-tree .tree-empty");
+    assert.ok(Math.abs(await searchPos()-y)<2,"empty results moved tag search");
+    await searchTag("海报");
+    await ready(leaf);
+    await ready(".studio-tag-name[title='工作/海报']");
+    await ready(".studio-tag-name[title='设计/插画']");
+    await shot("tag-search");
+    await searchTag("＃设计／插画／海报");
+    await until(()=>run("document.querySelectorAll('.studio-tag-row').length===3"));
+    await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await until(()=>run("!document.querySelector('.studio-tag-bar input')"));
+    assert.equal(await run(`!!document.querySelector("${leaf}")`),false);
+    assert.equal(await run("document.querySelector('.search-box input').value"),"");
+    await click(".studio-fold");
+    await ready(leaf);
+    await click(".studio-tag-search");
+    await until(()=>run("document.activeElement.matches('.studio-tag-bar input')"));
+    await searchTag("插画/海报");
+    await ready(leaf);
+    await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+    await ready(".selected-tags button[title='移除筛选 #设计/插画/海报']");
+    await until(()=>run("document.querySelectorAll('article').length===1"));
+    await click(".studio-tag-name[title='设计']");
+    await ready(".selected-tags button[title='移除筛选 #设计']");
+    await click(".studio-filters header button");
+    await click(".nav-item:first-child .board-tab");
+    await ready("article[data-index='1']");
+    await click("article[data-index='1']");
+    await until(async()=>await selected()===selectedId);
+    await c.setSettings({theme:"stone"});
+    c.window.setBounds({x:10,y:15,width:950,height:690});
+    await wait(300);
     const sink=c.testMetrics.fixture={writes:[],items:[]};
     await click(".studio-preview footer button:first-child");
     await until(()=>sink.writes.length===1);
@@ -214,8 +294,20 @@ async function selfTest(c) {
     await until(()=>run("document.documentElement.dataset.theme==='stone'"));
     await shot("settings");
     await click("[aria-label=关闭对话框]");
+    await until(()=>run("!document.querySelector('.settings-window')"));
+    const savedSize=c.window.getBounds();
     await run("window.paste.hide()");
     await c.showPanel();
+    await ready(".workspace");
+    assert.deepEqual(c.window.getBounds(),savedSize);
+    await c.showPanel(true);
+    await ready(".quick-shell");
+    await run("window.paste.hide()");
+    await c.showPanel();
+    await ready(".workspace");
+    assert.deepEqual(c.window.getBounds(),savedSize);
+    assert.equal((await c.store.call("settings")).workspace,true);
+    await click(".studio-layout button:first-child");
     await until(()=>run("!!document.querySelector('.app:not(.workspace)')"));
     assert.deepEqual(c.window.getBounds(),bounds);
     await c.setSettings({panelPosition:"edge"});
@@ -226,8 +318,10 @@ async function selfTest(c) {
     await ready(".workspace");
     await click(".studio-layout button:first-child");
     await ready(".docked");
+    await until(async()=>(await c.store.call("settings")).workspace===false);
     assert.deepEqual(c.window.getBounds(),dock);
-    node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"passed.txt"),"PASS workspace pointer move and resize, settings geometry, filters, paging, sorting, themes and dock restore");
+    await wait(250);
+    node_fs.writeFileSync(node_path.join(process.env.PASTE_TEST_OUTPUT,"passed.txt"),"PASS workspace layout memory, nested tags, search, collapse, spacing, move and resize, settings geometry, filters, paging, sorting, themes and dock restore");
     return;
   }
   if(process.argv.includes("--journey-only")){

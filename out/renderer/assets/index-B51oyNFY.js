@@ -77,7 +77,7 @@ function denseItem(S, index, selected, list, use, pick, keep, search) {
   ];
 }
 function Vy() {
-  const [expanded,setExpanded]=O.useState(false), [sort,setSort]=O.useState("");
+  const [layout,setExpanded]=O.useState(null), [sort,setSort]=O.useState("");
   const [settingsPage,settingsStart]=O.useState("general"), settingsWindowRequested=O.useRef(false);
   const [tool, openTool] = O.useState(null),
     [quickMode, setQuickMode] = O.useState(false),
@@ -125,14 +125,16 @@ function Vy() {
     Pt = Cl.value,
     pinTimer = O.useRef(),
     [Ll, Ye] = O.useState(""),
+    expanded = layout ?? (m?.workspace===true),
     dock = !expanded && ["right", "edge"].includes(m?.settings.panelPosition),
     side = dock || expanded,
     browseMode = m?.settings.browseMode || "cards",
     dense = browseMode!=="cards",
     [viewport, setViewport] = O.useState({width:window.innerWidth,height:window.innerHeight}),
-    sideStep = browseMode==="list" ? 42 : dense ? 80 : expanded ? Math.max(182, Math.min(246,Math.floor((viewport.height+10)/3))) : 182,
+    cardGap = Math.max(12,Math.min(18,Math.round(viewport.width/38))),
+    sideStep = browseMode==="list" ? 42 : dense ? 80 : expanded ? Math.max(172+cardGap, Math.min(236+cardGap,Math.floor((viewport.height+cardGap)/3))) : 182,
     // Number of records per step along the scroll axis.
-    rows = expanded && !dense ? Math.max(1,Math.floor((viewport.width+10)/234))
+    rows = expanded && !dense ? Math.max(1,Math.floor((viewport.width+cardGap)/(218+cardGap)))
       : side || !dense ? 1 : Math.max(1,Math.floor(viewport.height/sideStep)),
     gap = dense || m?.settings.theme==="stone" ? 10 : Gh,
     column = !dense ? m?.settings.theme==="stone" ? (viewport.width+gap)/Math.max(1,Math.round((viewport.width+gap)/292)) : Uu : Math.max(180, Math.floor((viewport.width+10)/Math.max(1,Math.floor((viewport.width+10)/276)))),
@@ -1348,9 +1350,9 @@ function Vy() {
                           width:side?"100%":column-10,height:sideStep-(browseMode==="list"?3:7)
                         } : side
                           ? expanded ? {
-                              left:"calc("+J%rows+" * (100% + 10px) / "+rows+")",
-                              width:"calc((100% + 10px) / "+rows+" - 10px)",
-                              top:Math.floor(J/rows)*sideStep,height:sideStep-10
+                              left:"calc("+J%rows+" * (100% + "+cardGap+"px) / "+rows+")",
+                              width:"calc((100% + "+cardGap+"px) / "+rows+" - "+cardGap+"px)",
+                              top:Math.floor(J/rows)*sideStep,height:sideStep-cardGap
                             } : { left: 0, top: J * sideStep, height: sideStep - 12, width: "100%" }
                           : { left: J * column, width: column-gap }),
                         "--card-color": mt,
@@ -2039,7 +2041,7 @@ function Ky({ state: m, save: M, clear: p, initial }) {
           ),
           f.jsxs("div", {
             className: "settings-about",
-            children: ["Flow Paste 1.13.2", f.jsx("br", {}), "Windows"],
+            children: ["Flow Paste 1.13.3", f.jsx("br", {}), "Windows"],
           }),
         ],
       }),
@@ -2119,7 +2121,7 @@ function Ky({ state: m, save: M, clear: p, initial }) {
                       f.jsxs("div",{children:[
                         f.jsx("strong",{children:"自动检查更新"}),
                         f.jsx("p",{children:"启动后及每天检查 GitHub 正式版，确认后下载安装。"}),
-                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.13.2"})
+                        f.jsx("button",{className:"text-button",onClick:()=>Yt.checkUpdates(),children:"检查更新 · 1.13.3"})
                       ]}),
                       f.jsx(Jy,{label:"自动检查更新",checked:!!m.settings.autoUpdate,disabled:E,onChange:(v)=>et({autoUpdate:v})})
                     ]

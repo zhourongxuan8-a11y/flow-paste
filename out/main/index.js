@@ -284,7 +284,7 @@ let paused = testing || demo, warning = "", quitting = false, capturing = Promis
 let transferring = false, pendingTarget, captureEpoch = 0;
 let workspace = false, settingsWindow = false, gesture, settingsReturnDisplay;
 const floatingBounds = {workspace:new Map(),settings:new Map()};
-const floatingMode = () => settingsWindow ? "settings" : workspace ? "workspace" : null;
+const floatingMode = () => quick ? null : settingsWindow ? "settings" : workspace ? "workspace" : null;
 let returnToDock = false, quick = false, quickRegistered = false, expander, generation = 0;
 let desktop, interacting=false;
 const docked = () => !floatingMode() && !quick && settings.panelPosition !== "bottom";
@@ -480,7 +480,7 @@ async function state() {
   const compare = new Intl.Collator("zh-CN",{numeric:true}).compare;
   tagGroups.sort((a,b)=>compare(a.name,b.name));
   stats.tags = tagGroups.map(b=>b.name);
-  return { tagGroups,
+  return { tagGroups, workspace,
     quickRegistered, paused, bridgeReady: bridge.ready, warning: warning || shortcut.error,
     shortcut, settings, stats };
 }
@@ -521,13 +521,11 @@ function closeSettingsWindow(restore=true) {
   }
   settingsReturnDisplay=undefined;
 }
-function resetFloating() {
-  const hadSettings=settingsWindow;
+function finishFloating() {
   if(settingsWindow){
     closeSettingsWindow(false);
     notify("settingsWindowClosed");
-  }
-  resetWorkspace(!hadSettings);
+  } else rememberFloating();
   gesture=undefined;
 }
 function windowGesture(op,id,edge,point) {
@@ -580,10 +578,14 @@ async function showPanel(search = false) {
     const focused = window.isVisible() && window.isFocused();
     const target = focused ? null : await captureDestination();
     if (!focused) targetValid = !!target?.valid;
-    resetFloating();
+    if(window.isVisible())finishFloating();
     returnToDock = search && docked() && window.isVisible();
     const modeChanged = quick !== search;
     quick = search;
+    if(!quick && workspace!==settings.workspace){
+      await settingsWrites;
+      showLayout(settings.workspace===true);
+    }
     const bounds=panelBounds(target,focused);
     const prev=window.getBounds?.();
     if(!prev || Object.keys(bounds).some(k=>bounds[k]!==prev[k])) window.setBounds(bounds);
@@ -603,13 +605,12 @@ async function showPanel(search = false) {
     flushToggle();
   }
 }
-// Expanded mode belongs to the visible session, never to saved docking preferences.
-function resetWorkspace(remember=true){
-  if (!workspace) return;
-  if(remember && !settingsWindow)rememberFloating();
+// Edge reveal can temporarily show the sidebar without changing the saved layout.
+function showLayout(expanded){
+  if(workspace===expanded)return;
   gesture=undefined;
-  workspace=false;
-  notify("workspace",false);
+  workspace=expanded;
+  notify("workspace",workspace);
 }
 function restoreSidebar(){
   if (!returnToDock || !quick || quitting || window.isDestroyed()) return;
@@ -846,6 +847,7 @@ async function applySettings(patch) {
   const next = { ...settings };
   if (!patch || typeof patch !== "object") throw new Error("设置无效");
   if (["cards","compact","list"].includes(patch.browseMode)) next.browseMode=patch.browseMode;
+  if (typeof patch.workspace==="boolean") next.workspace=patch.workspace;
   if (patch.shortcut !== void 0) next.shortcut = normalizeShortcut(string(patch.shortcut, 80));
   for(const k of ["autoOcr","frequent","hoverPreview","autoUpdate","semantic"])if(k in patch)next[k]=patch[k]===true;
   if([100,300,500].includes(patch.edgeDelay))next.edgeDelay=patch.edgeDelay;
@@ -884,7 +886,7 @@ async function applySettings(patch) {
   else await persist();
   settings = next;
   if ("expand" in patch || "excludedApps" in patch) updateExpansion();
-  if (patch.panelPosition !== undefined) { resetWorkspace(); if(!settingsWindow)window.setBounds(panelBounds(null, true)); }
+  if (patch.panelPosition !== undefined && !settingsWindow && !workspace && !quick) window.setBounds(panelBounds(null, true));
   if ("edgeDelay" in patch || "panelPosition" in patch || "autoOcr" in patch)desktop?.configure();
   electron.nativeTheme.themeSource = nativeAppearance(settings.theme);
   notify(["frequent","retentionDays","maxBytes"].some(k=>k in patch)?"data":"prefs");
@@ -1000,6 +1002,7 @@ function setupIPC() {
           try { window.setBounds(panelBounds(null,true)); }
           catch (e) { workspace=previous; throw e; }
           notify("workspace",workspace);
+          await saveSettings({workspace});
         }
         return workspace;
       }
@@ -1140,6 +1143,7 @@ async function run() {
   store = new Store(root);
   await store.ready;
   settings = await store.call("settings");
+  workspace = settings.workspace===true;
   // Keep the original app ID so upgrades replace the old login entry.
   if (!testing && !demo && electron.app.isPackaged && settings.launchAtLogin) {
     const path = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
@@ -1197,7 +1201,7 @@ async function run() {
     icon: iconPath,
     webPreferences: { preload: node_path.join(__dirname, "../preload/index.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
-  window.on("hide", resetFloating);
+  window.on("hide", finishFloating);
   window.on("hide", schedulePanelIdle);
   window.on("hide", semantic.cancel);
   window.on("show", wakePanel);
@@ -1225,6 +1229,7 @@ async function run() {
     settings:()=>settings,blocked:()=>interacting&&window.isVisible()||transferring||showing||hiding||pasting||shortcuts.status().recording||(quick||floatingMode())&&window.isVisible(),
     showEdge:display=>{
       wakePanel();
+      showLayout(false);
       if(quick){quick=false;notify("mode","full")}
       targetValid=false;
       window.setBounds(panelBounds(display));

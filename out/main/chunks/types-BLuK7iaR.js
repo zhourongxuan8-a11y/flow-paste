@@ -5,6 +5,7 @@ const defaults = {
   autoUpdate: true,
   semantic: false,
   browseMode: "cards",
+  workspace: false,
   retentionDays: 30,
   maxBytes: 1024 * 1024 * 1024,
   excludedApps: [],

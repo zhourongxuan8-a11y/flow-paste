@@ -19,6 +19,19 @@ export function completeTag(raw,tag){
 export const initialTags = values => ({values:values || [],input:""});
 export const readTags = ({values,input}) => [...new Set([...values,...split(input)])];
 
+// The filter column and the tag menu use the same full path keys and sibling order.
+export function tagChildren(items) {
+  const children=new Map(), paths=new Set(items.map(b=>b.name));
+  for(const b of items) {
+    let parent=b.name.substring(0,b.name.lastIndexOf("/"));
+    if (!paths.has(parent)) parent="";
+    if (!children.has(parent)) children.set(parent,[]);
+    children.get(parent).push(b);
+  }
+  return children;
+}
+export const tagTerm = text => tagName(text).toLowerCase();
+
 export function groups(React, api) {
   const {createElement:h,useState:state,useRef:ref,useEffect:effect} = React;
   const btn = (text,onClick,className,props) => h("button",{type:"button",onClick,className,...props},text);
@@ -107,14 +120,7 @@ export function groups(React, api) {
     },[search]);
     effect(()=>{listRef.current.querySelector(".chosen")?.scrollIntoView({block:"nearest"})},[]);
     effect(()=>{if(menu)listRef.current.querySelector(".tree-options")?.scrollIntoView({block:"nearest"})},[menu]);
-    const children=new Map(), term=path(search).toLowerCase().replace(/^[#＃]/,"");
-    const paths=new Set(items.map(b=>b.name));
-    for(const b of items) {
-      let parent=b.name.substring(0,b.name.lastIndexOf("/"));
-      if (!paths.has(parent)) parent="";
-      if (!children.has(parent)) children.set(parent,[]);
-      children.get(parent).push(b);
-    }
+    const children=tagChildren(items), term=tagTerm(search);
     function walk(parent,level) {
       const list=term?items.filter(b=>b.name.toLowerCase().includes(term)):children.get(parent)||[];
       if (!level && !list.length) return h("p",{className:"tree-empty"},term?"没有匹配的"+labels[scope]:"还没有"+labels[scope]);

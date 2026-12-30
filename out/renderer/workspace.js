@@ -1,5 +1,11 @@
 // Layout controls share the history controller. Neither layout owns a copy of the records.
+import {tagChildren,tagTerm} from "./groups.js";
+
 const paths={
+  fold:"m6 4 6 5 6-5M6 20l6-5 6 5",
+  unfold:"m6 9 6-5 6 5M6 15l6 5 6-5",
+  search:"M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5",
+  close:"m6 6 12 12M18 6 6 18",
   work:"M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M8 4v16m8-16v16",
   panel:"M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M3 13h18m-14 3.5h4",
   all:"m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
@@ -75,6 +81,91 @@ export function createWorkspace(React,api,label){
       h("div",{className:"studio-switch"},["cards","compact","list"].map((v,i)=>button(v,["卡片视图","紧凑视图","列表视图"][i],()=>save(v),"",mode===v))),
       !expanded&&button("back","上一条",()=>step(-1)),!expanded&&button("next","下一条",()=>step(1)));
   }
+  function WorkspaceTags({items,library,pick,tags}){
+    const [closed,setClosed]=React.useState(()=>new Set());
+    const [search,setSearch]=React.useState(null);
+    const bar=React.useRef(null), trigger=React.useRef(null), input=React.useRef(null);
+    const reveal=React.useRef(null);
+    const tree=React.useMemo(()=>tagChildren(items),[items]);
+    const branches=[...tree.keys()].filter(Boolean);
+    const folded=tree.get("").every(({name})=>!tree.has(name)||closed.has(name));
+    const searching=search!==null, term=tagTerm(search||"");
+    const matches=new Set(), visible=new Set();
+    if(term)for(const {name} of items){
+      if(!name.toLowerCase().includes(term))continue;
+      matches.add(name);
+      for(let path=name;path;path=path.substring(0,path.lastIndexOf("/")))visible.add(path);
+    }
+    React.useLayoutEffect(()=>{
+      if(searching){
+        if(input.current!==document.activeElement)input.current.focus({preventScroll:true});
+        bar.current.parentElement.scrollIntoView({block:"start"});
+      }else if(reveal.current){
+        const names=bar.current.parentElement.querySelectorAll(".studio-tag-name");
+        Array.from(names).find(b=>b.title===reveal.current)?.scrollIntoView({block:"nearest"});
+        reveal.current=null;
+      }
+    },[search]);
+    function closeSearch(){
+      setSearch(null);
+      trigger.current.focus({preventScroll:true});
+    }
+    function choose(item){
+      if(searching)reveal.current=item.name;
+      const next=new Set(closed);
+      for(const name of branches)if(item.name===name||item.name.startsWith(name+"/"))next.delete(name);
+      setClosed(next);
+      setSearch(null);
+      pick("tag",item);
+    }
+    function searchKeys(e){
+      if(e.altKey || e.ctrlKey && e.key.toLowerCase()==="f")return;
+      e.stopPropagation();
+      if(e.nativeEvent.isComposing || e.keyCode===229)return;
+      if(e.key==="Escape"){e.preventDefault();closeSearch()}
+      if(e.key==="Enter"){
+        e.preventDefault();
+        const first=items.find(t=>t.name.toLowerCase()===term)||items.find(t=>matches.has(t.name));
+        if(first)choose(first);
+      }
+    }
+    function walk(parent,depth,color){
+      return tree.get(parent)?.map((item,i)=>{
+        const name=item.name;
+        if(term && !visible.has(name))return null;
+        const branch=tree.has(name), open=!!term||!closed.has(name);
+        const selected=library&&tags.includes(name);
+        const dot=color||colors[i%colors.length];
+        const toggle=()=>{
+          const next=new Set(closed);
+          if(open)next.add(name);else next.delete(name);
+          setClosed(next);
+        };
+        const action=(open?"收起":"展开")+name;
+        return h(React.Fragment,{key:name},
+          h("div",{className:"studio-tag-row","data-depth":depth,style:{"--level":depth,"--dot":dot}},
+            branch && !term ? h("button",{type:"button",className:"studio-branch",title:action,"aria-label":action,
+              "aria-expanded":open,onClick:toggle},icon("next",14)) : h("span",{className:"studio-twig","aria-hidden":true}),
+            h("button",{type:"button",className:"studio-tag-name",title:name,"aria-label":name,
+              "aria-pressed":selected,"data-context":!!term&&!matches.has(name),onClick:()=>choose(item)},
+              h("i",{"aria-hidden":true}),h("span",null,depth?name.split("/").at(-1):name))),
+          branch&&open&&walk(name,depth+1,dot));
+      });
+    }
+    const action=folded?"展开全部标签":"折叠全部标签";
+    return h("section",{className:"studio-tag-tree","aria-label":"标签筛选"},
+      h("div",{ref:bar,className:"studio-tag-bar","data-searching":searching},
+        h("h3",null,library?"标签":"常用标签"),
+        branches.length>0&&h("button",{type:"button",className:"studio-fold",title:action,"aria-label":action,
+          disabled:searching,onClick:()=>setClosed(new Set(folded?[]:branches))},icon(folded?"unfold":"fold")),
+        h("button",{type:"button",ref:trigger,className:"studio-tag-search",title:"搜索标签","aria-label":"搜索标签",
+          "aria-expanded":searching,onClick:()=>searching?closeSearch():setSearch("")},icon("search")),
+        searching&&h("input",{ref:input,value:search,placeholder:"搜索标签","aria-label":"搜索标签",
+          onChange:e=>setSearch(e.target.value),onKeyDown:searchKeys}),
+        searching&&h("button",{type:"button",className:"studio-tag-close",title:"关闭搜索","aria-label":"关闭标签搜索",
+          onClick:closeSearch},icon("close",14))),
+      term&&!matches.size?h("p",{className:"tree-empty",role:"status"},"没有匹配的标签"):walk("",0));
+  }
   function Filters({app,library,type,source,category,setType,setSource,setCategory,reset,pick,tags}){
     const [counts,update]=React.useState([]);
     React.useEffect(()=>{
@@ -88,7 +179,7 @@ export function createWorkspace(React,api,label){
       totals[row.type]=(totals[row.type]||0)+row.count;
       if(row.source)sources.set(row.source,(sources.get(row.source)||0)+row.count);
     }
-    const line=(key,title,mark,active,click,count)=>h("button",{type:"button",key,title,"aria-pressed":active,onClick:click},mark,h("span",null,title),count!=null&&h("small",null,count));
+    const line=(key,title,mark,active,click,count)=>h("button",{type:"button",className:"studio-filter-line",key,title,"aria-pressed":active,onClick:click},mark,h("span",null,title),count!=null&&h("small",null,count));
     return h("aside",{className:"studio-filters","aria-label":"工作区筛选"},
       h("header",null,h("h2",null,"筛选"),button("reset","重置筛选",reset,"",undefined,"重置")),
       h("section",null,h("h3",null,"内容类型"),
@@ -98,8 +189,7 @@ export function createWorkspace(React,api,label){
           },k==="code"||!counts.length?null:totals[k||"all"]||0))),
       h("section",null,h("h3",null,"来源应用"),
         h("div",{className:"studio-sources"},Array.from(sources.keys()).map(s=>line(s,clean(s),badge(s),s===source,()=>setSource(source===s?"":s),sources.get(s))))),
-      app?.tagGroups.length>0&&h("section",null,h("h3",null,library?"标签":"常用标签"),
-        app.tagGroups.map((t,i)=>line(t.name,t.name,h("i",{style:{background:colors[i%colors.length]}}),library&&tags.includes(t.name),()=>pick("tag",t)))));
+      app?.tagGroups.length>0&&h(WorkspaceTags,{items:app.tagGroups,library,pick,tags}));
   }
   function Preview({clip:c,open,edit,editTags,paste,pick,multi,busy}){
     const field=(name,title,content,cls="")=>h("div",{className:cls},icon(name),title,h("span",null,content));

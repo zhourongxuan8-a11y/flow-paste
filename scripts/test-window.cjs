@@ -29,7 +29,7 @@ const ctx=vm.createContext({
   geometry:require("../out/main/window-geometry"),
   electron:{screen:{getDisplayMatching:()=>monitor,getAllDisplays:()=>[monitor],getCursorScreenPoint:()=>({x:0,y:0}),getDisplayNearestPoint:()=>monitor}},
   window:{getBounds:()=>({...current}),setBounds:b=>{current={...b}},isVisible:()=>visible,isDestroyed:()=>false},
-  settings:{panelPosition:"bottom",panelHeight:360},
+  settings:{panelPosition:"bottom",panelHeight:360,workspace:false},
   notify:(...args)=>notifications.push(args)
 });
 vm.runInContext(`
@@ -37,51 +37,68 @@ let workspace=false, settingsWindow=false, gesture, settingsReturnDisplay;
 const testing=false;
 let quick=false,hiding=false,transferring=false,pasting=false;
 const floatingBounds={workspace:new Map(),settings:new Map()};
-const floatingMode=()=>settingsWindow?"settings":workspace?"workspace":null;
+async function saveSettings(patch){Object.assign(settings,patch)}
+`+extract("const floatingMode =", "let returnToDock")+`
 const docked=()=>!floatingMode()&&!quick&&settings.panelPosition!=="bottom";
-`+extract("function panelBounds(", "async function showPanel(")+extract("function resetWorkspace(", "function restoreSidebar(")+
-"function ipc(method,...args){switch(method){"+extract('      case "windowGesture":','      case "quick":')+"}}",ctx);
+`+extract("function panelBounds(", "async function showPanel(")+extract("function showLayout(", "function restoreSidebar(")+
+"async function ipc(method,...args){switch(method){"+extract('      case "windowGesture":','      case "quick":')+"}}",ctx);
 const evaluate=code=>vm.runInContext(code,ctx);
-const compact={...current};
-assert.equal(evaluate('ipc("workspace",true)'),true);
-assert.equal(evaluate('floatingMode()'),'workspace');
-const first={...current};
-assert.equal(evaluate('ipc("windowGesture","start",1,"se",{x:1000,y:700})'),true);
-assert.equal(evaluate('ipc("windowGesture","end",1,"se",{x:800,y:550})'),true);
-assert.equal(current.width,first.width-200);
-assert.equal(current.height,first.height-150);
-evaluate('ipc("windowGesture","start",2,"move",{x:300,y:100})');
-evaluate('ipc("windowGesture","end",2,"move",{x:350,y:130})');
-const workspaceSize={...current};
-assert.equal(workspaceSize.x,first.x+50);
-assert.equal(workspaceSize.y,first.y+30);
-evaluate('ipc("workspace",false)');
-assert.deepEqual(current,compact);
-evaluate('ipc("workspace",true)');
-assert.deepEqual(current,workspaceSize);
-evaluate('ipc("settingsWindow",true)');
-assert.equal(evaluate('floatingMode()'),'settings');
-assert.equal(current.width,900);
-assert.equal(current.height,700);
-evaluate('ipc("windowGesture","start",3,"nw",{x:300,y:100})');
-evaluate('ipc("windowGesture","end",3,"nw",{x:380,y:160})');
-const settingsSize={...current};
-evaluate('ipc("settingsWindow",false)');
-assert.deepEqual(current,workspaceSize);
-evaluate('ipc("settingsWindow",true)');
-assert.deepEqual(current,settingsSize);
-evaluate('resetFloating()');
-assert.equal(evaluate('floatingMode()'),null);
-assert.deepEqual(notifications.at(-1),["workspace",false]);
-current=compact;
-evaluate('ipc("workspace",true)');
-assert.deepEqual(current,workspaceSize,"closing settings on hide must preserve workspace geometry");
-evaluate('ipc("settingsWindow",true)');
-evaluate('settings.panelPosition="right";resetWorkspace()');
-assert.deepEqual(current,settingsSize,"changing dock preference keeps settings floating");
-evaluate('ipc("settingsWindow",false)');
-assert.equal(evaluate('docked()'),true);
-assert.equal(current.x+current.width,1600);
-assert.equal(current.height,900);
-assert.equal(evaluate('ipc("windowGesture","start",4,"move",{x:1,y:1})'),false);
-console.log("PASS main IPC: independent workspace/settings bounds, mode switch, hide, dock preference, stale gesture rejection");
+async function checkModes(){
+  const compact={...current};
+  assert.equal(await evaluate('ipc("workspace",true)'),true);
+  assert.equal(evaluate('floatingMode()'),'workspace');
+  const first={...current};
+  assert.equal(await evaluate('ipc("windowGesture","start",1,"se",{x:1000,y:700})'),true);
+  assert.equal(await evaluate('ipc("windowGesture","end",1,"se",{x:800,y:550})'),true);
+  assert.equal(current.width,first.width-200);
+  assert.equal(current.height,first.height-150);
+  await evaluate('ipc("windowGesture","start",2,"move",{x:300,y:100})');
+  await evaluate('ipc("windowGesture","end",2,"move",{x:350,y:130})');
+  const workspaceSize={...current};
+  assert.equal(workspaceSize.x,first.x+50);
+  assert.equal(workspaceSize.y,first.y+30);
+  await evaluate('ipc("workspace",false)');
+  assert.deepEqual(current,compact);
+  await evaluate('ipc("workspace",true)');
+  assert.deepEqual(current,workspaceSize);
+  await evaluate('ipc("settingsWindow",true)');
+  assert.equal(evaluate('floatingMode()'),'settings');
+  assert.equal(current.width,900);
+  assert.equal(current.height,700);
+  await evaluate('ipc("windowGesture","start",3,"nw",{x:300,y:100})');
+  await evaluate('ipc("windowGesture","end",3,"nw",{x:380,y:160})');
+  const settingsSize={...current};
+  await evaluate('ipc("settingsWindow",false)');
+  assert.deepEqual(current,workspaceSize);
+  await evaluate('ipc("settingsWindow",true)');
+  assert.deepEqual(current,settingsSize);
+  evaluate('finishFloating()');
+  assert.equal(evaluate('floatingMode()'),"workspace");
+  assert.deepEqual(notifications.at(-1),["settingsWindowClosed"]);
+  assert.equal(ctx.settings.workspace,true);
+  current=evaluate('panelBounds()');
+  assert.deepEqual({...current},workspaceSize,"closing settings on hide must preserve workspace geometry");
+  evaluate('quick=true');
+  assert.equal(evaluate('floatingMode()'),null);
+  current=evaluate('panelBounds()');
+  assert.equal(current.width,560);
+  evaluate('finishFloating();quick=false');
+  current=evaluate('panelBounds()');
+  assert.deepEqual({...current},workspaceSize,"quick search must not overwrite workspace bounds");
+  await evaluate('ipc("settingsWindow",true)');
+  evaluate('settings.panelPosition="right"');
+  assert.deepEqual(current,settingsSize,"changing dock preference keeps settings floating");
+  await evaluate('ipc("settingsWindow",false)');
+  assert.equal(evaluate('floatingMode()'),"workspace");
+  evaluate('showLayout(false)');
+  assert.equal(ctx.settings.workspace,true,"edge reveal is temporary");
+  evaluate('showLayout(settings.workspace)');
+  await evaluate('ipc("workspace",false)');
+  assert.equal(ctx.settings.workspace,false);
+  assert.equal(evaluate('docked()'),true);
+  assert.equal(current.x+current.width,1600);
+  assert.equal(current.height,900);
+  assert.equal(await evaluate('ipc("windowGesture","start",4,"move",{x:1,y:1})'),false);
+  console.log("PASS main IPC: workspace and settings bounds, layout memory, quick search, hide, dock preference, stale gesture rejection");
+}
+checkModes().catch(error=>{console.error(error);process.exitCode=1});
